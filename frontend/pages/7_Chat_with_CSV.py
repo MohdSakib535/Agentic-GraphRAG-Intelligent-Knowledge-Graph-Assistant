@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from services.api_client import APIError
-from utils.session import handle_api_error, is_admin, parse_groups, require_auth, sidebar_user_box
+from utils.session import can_modify, handle_api_error, parse_groups, require_auth, sidebar_user_box
 
 st.set_page_config(page_title="Chat with CSV · Agentic GraphRAG", page_icon="📈", layout="wide")
 client = require_auth()
@@ -82,7 +82,7 @@ with preview_tab:
     st.dataframe(pd.DataFrame(detail["preview_rows"], columns=detail["preview_columns"]), hide_index=True,
                  width="stretch")
 
-can_delete = is_admin()
+can_delete = can_modify(by_id[selected].get("uploaded_by"))  # uploader or admin
 if can_delete and st.button("🗑️ Delete this dataset"):
     try:
         client.delete_dataset(selected)

@@ -28,6 +28,7 @@ from app.schemas.document import (
     JobOut,
     UploadResponse,
 )
+from app.services import quotas
 from app.services.document_service import DocumentService
 
 router = APIRouter(prefix="/documents", tags=["Documents"], responses=ERROR_RESPONSES)
@@ -54,6 +55,7 @@ async def upload_document(
         raise ValidationFailed("You can only restrict documents to groups you belong to", code="INVALID_ACCESS_GROUPS")
     data = read_limited(file.file, settings.max_upload_bytes)
     validated = validate_upload(file.filename, file.content_type, data, settings.max_upload_bytes)
+    await quotas.check_upload(db, settings, user.tenant_id, "document", validated.size)
     document, job = await DocumentService(db, settings, container.cache).upload(user.tenant_id, user.id, validated, groups)
     return UploadResponse(document=DocumentOut.model_validate(document), job=JobOut.model_validate(job))
 
@@ -107,7 +109,8 @@ async def set_document_access(document_id: uuid.UUID, body: DocumentAccessUpdate
              dependencies=[Depends(RateLimit("upload"))], summary="Re-run ingestion for a document")
 async def reprocess_document(document_id: uuid.UUID, user: CurrentUserDep, scope: AccessScopeDep, db: DBSession,
                              settings: SettingsDep) -> JobOut:
-    job = await DocumentService(db, settings).reprocess(user.tenant_id, user.id, document_id, scope)
+    job = await DocumentService(db, settings).reprocess(user.tenant_id, user.id, document_id, scope,
+                                                       is_admin=user.is_admin)
     return JobOut.model_validate(job)
 
 
@@ -116,4 +119,5 @@ async def delete_document(document_id: uuid.UUID, user: CurrentUserDep, scope: A
                           settings: SettingsDep, container: ContainerDep) -> None:
     """Deletes the document, its chunks and embeddings, and prunes graph entities/relationships
     that were only supported by this document."""
-    await DocumentService(db, settings, container.cache).delete(user.tenant_id, user.id, document_id, scope)
+    await DocumentService(db, settings, container.cache).delete(user.tenant_id, user.id, document_id, scope,
+                                                              is_admin=user.is_admin)

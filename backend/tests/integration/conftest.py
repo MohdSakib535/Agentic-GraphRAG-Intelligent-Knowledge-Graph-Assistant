@@ -17,6 +17,10 @@ import pytest
 
 os.environ.setdefault("UPLOAD_DIR", tempfile.mkdtemp(prefix="graphrag-it-"))
 os.environ["RATE_LIMIT_ENABLED"] = "false"
+# Most tests exercise features, not sign-up: they run with verification off; test_account_security turns it on.
+os.environ.setdefault("REQUIRE_EMAIL_VERIFICATION", "false")
+os.environ.setdefault("MAIL_BACKEND", "outbox")
+os.environ.setdefault("MAIL_OUTBOX_DIR", tempfile.mkdtemp(prefix="graphrag-mail-"))
 
 
 def _reachable(host: str, port: int) -> bool:

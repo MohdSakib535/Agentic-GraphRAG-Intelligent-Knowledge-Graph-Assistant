@@ -44,6 +44,23 @@ x-backend-env: &backend-env
   AGENT_MAX_RETRIES: ${AGENT_MAX_RETRIES:-3}
   CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8501}
   UPLOAD_DIR: /data/uploads
+  # Accounts: unverified users are locked out of the API until they confirm their email address
+  REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-true}
+  MAIL_BACKEND: ${MAIL_BACKEND:-outbox}          # smtp in production; outbox = .eml files (see `make mail`)
+  MAIL_OUTBOX_DIR: /data/mail
+  MAIL_FROM: ${MAIL_FROM:-Agentic GraphRAG <no-reply@localhost>}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  RATE_LIMIT_FAIL_OPEN: ${RATE_LIMIT_FAIL_OPEN:-false}
+  # Workspace quotas (0 = unlimited)
+  QUOTA_MAX_DOCUMENTS: ${QUOTA_MAX_DOCUMENTS:-1000}
+  QUOTA_MAX_STORAGE_MB: ${QUOTA_MAX_STORAGE_MB:-2048}
+  QUOTA_MAX_DATASETS: ${QUOTA_MAX_DATASETS:-100}
+  QUOTA_DAILY_QUESTIONS: ${QUOTA_DAILY_QUESTIONS:-2000}
+  QUOTA_DAILY_LLM_TOKENS: ${QUOTA_DAILY_LLM_TOKENS:-2000000}
+  ALLOW_SSO_DOMAIN_CLAIMS: ${ALLOW_SSO_DOMAIN_CLAIMS:-true}
   # Feature flags
   OCR_ENABLED: ${OCR_ENABLED:-true}
   ANSWER_CACHE_ENABLED: ${ANSWER_CACHE_ENABLED:-true}
@@ -128,6 +145,7 @@ services:
       - "8000:8000"
     volumes:
       - uploads:/data/uploads
+      - mail:/data/mail
     depends_on:
       postgres: {condition: service_healthy}
       neo4j: {condition: service_healthy}
@@ -238,6 +256,7 @@ secrets:
     file: ${BUILD_CA_FILE:-/dev/null}
 
 volumes:
+  mail:
   postgres-data:
   neo4j-data:
   redis-data:

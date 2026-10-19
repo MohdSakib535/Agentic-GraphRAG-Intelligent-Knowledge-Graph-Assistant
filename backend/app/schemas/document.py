@@ -32,6 +32,8 @@ class DocumentOut(ORMModel):
     file_type: str
     size_bytes: int
     checksum: str
+    uploaded_by: uuid.UUID | None = None
+    connector_id: uuid.UUID | None = None
     status: str
     title: str | None
     page_count: int | None

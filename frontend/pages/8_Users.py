@@ -21,6 +21,27 @@ st.caption("Groups control document-level permissions: a document restricted to 
 users_tab, feedback_tab = st.tabs(["Users", "Answer feedback"])
 
 with users_tab:
+    with st.expander("Google Workspace domain"):
+        tenant = st.session_state.get("tenant") or {}
+        current = tenant.get("sso_domain")
+        st.caption("Colleagues who sign in with Google from a claimed domain join this workspace as members. "
+                   "To claim a domain you must have signed in with a Google Workspace account of that domain.")
+        st.write(f"Current domain: **{current or 'none'}**")
+        domain = st.text_input("Domain", value=current or "", placeholder="example.com")
+        cols = st.columns(2)
+        if cols[0].button("Claim domain", type="primary", disabled=not domain.strip()):
+            try:
+                st.session_state["tenant"] = client.set_sso_domain(domain.strip())
+                st.success(f"Claimed {domain.strip()}.")
+            except APIError as exc:
+                handle_api_error(exc)
+        if current and cols[1].button("Release domain"):
+            try:
+                st.session_state["tenant"] = client.set_sso_domain(None)
+                st.success("Released.")
+            except APIError as exc:
+                handle_api_error(exc)
+
     try:
         users = client.list_users()
     except APIError as exc:

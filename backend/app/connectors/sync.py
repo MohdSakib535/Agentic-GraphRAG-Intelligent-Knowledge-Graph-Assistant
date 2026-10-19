@@ -37,6 +37,20 @@ def _enqueue(job_ids: list[str]) -> None:
         ingest_document.apply_async(args=[job_id], task_id=job_id)
 
 
+def _within_quota(db: Any, settings: Settings, tenant_id: uuid.UUID, size: int) -> bool:
+    from sqlalchemy import func
+
+    from app.models.dataset import Dataset
+
+    docs, doc_bytes = db.execute(select(func.count(Document.id), func.coalesce(func.sum(Document.size_bytes), 0))
+                                 .where(Document.tenant_id == tenant_id)).one()
+    set_bytes = db.execute(select(func.coalesce(func.sum(Dataset.size_bytes), 0)).where(Dataset.tenant_id == tenant_id)).scalar()
+    if settings.quota_max_documents and docs >= settings.quota_max_documents:
+        return False
+    limit = settings.quota_max_storage_mb * 1024 * 1024
+    return not limit or int(doc_bytes) + int(set_bytes) + size <= limit
+
+
 def sync_google_drive(connector_id: uuid.UUID, settings: Settings | None = None,
                       transport: httpx.BaseTransport | None = None) -> dict[str, Any]:
     settings = settings or get_settings()
@@ -77,6 +91,9 @@ def sync_google_drive(connector_id: uuid.UUID, settings: Settings | None = None,
                     Document.id != (doc.id if doc else None))).first()
                 if duplicate:
                     stats["skipped"].append(f"{item.path} (duplicate of an existing document)")
+                    continue
+                if doc is None and not _within_quota(db, settings, tenant_id, validated.size):
+                    stats["failed"].append({"file": item.path, "error": "QUOTA_EXCEEDED"})
                     continue
                 if doc is None:
                     doc_id = uuid.uuid4()

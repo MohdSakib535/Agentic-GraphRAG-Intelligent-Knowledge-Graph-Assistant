@@ -7,12 +7,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile, status
 
+from app.core.access import ensure_can_modify
 from app.core.dependencies import ContainerDep, CurrentUserDep, DBSession, RateLimit, SettingsDep
 from app.core.errors import ValidationFailed
 from app.datasets.service import DatasetService
 from app.ingestion.loader import read_limited
+from app.llm.client import start_usage_tracking
 from app.schemas.common import ERROR_RESPONSES
 from app.schemas.dataset import DatasetDetail, DatasetOut, DatasetQueryRequest, DatasetQueryResponse
+from app.services import quotas
 
 router = APIRouter(prefix="/datasets", tags=["Chat with CSV"], responses=ERROR_RESPONSES)
 
@@ -29,6 +32,7 @@ async def upload_dataset(
     if groups and not user.is_admin and not set(groups) <= set(user.groups):
         raise ValidationFailed("You can only restrict datasets to groups you belong to", code="INVALID_ACCESS_GROUPS")
     data = read_limited(file.file, settings.max_upload_bytes)
+    await quotas.check_upload(db, settings, user.tenant_id, "dataset", len(data))
     dataset = await DatasetService(db, settings, container.llm).upload(user.tenant_id, user.id, file.filename or "data.csv",
                                                                        data, groups)
     return DatasetOut.model_validate(dataset)
@@ -59,10 +63,17 @@ async def query_dataset(dataset_id: uuid.UUID, body: DatasetQueryRequest, user: 
     chart suggestion."""
     service = DatasetService(db, settings, container.llm)
     dataset = await service.get(user.tenant_id, dataset_id, user.groups, user.is_admin)
-    return DatasetQueryResponse(**await service.query(dataset, body.question, body.sql))
+    await quotas.consume_question(settings, user.tenant_id)
+    usage = start_usage_tracking()
+    try:
+        return DatasetQueryResponse(**await service.query(dataset, body.question, body.sql))
+    finally:
+        await quotas.add_tokens(user.tenant_id, usage.total_tokens)
 
 
 @router.delete("/{dataset_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a dataset")
 async def delete_dataset(dataset_id: uuid.UUID, user: CurrentUserDep, db: DBSession, settings: SettingsDep) -> None:
     service = DatasetService(db, settings)
-    await service.delete(await service.get(user.tenant_id, dataset_id, user.groups, user.is_admin), user.id)
+    dataset = await service.get(user.tenant_id, dataset_id, user.groups, user.is_admin)
+    ensure_can_modify(dataset.uploaded_by, user.id, user.is_admin)
+    await service.delete(dataset, user.id)

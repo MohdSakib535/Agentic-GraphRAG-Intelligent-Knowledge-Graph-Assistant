@@ -40,7 +40,7 @@ def main() -> None:
             db.add(tenant)
             db.flush()
             user = User(tenant_id=tenant.id, email=DEMO_EMAIL, full_name="Demo User",
-                        password_hash=hash_password(DEMO_PASSWORD), role="admin")
+                        password_hash=hash_password(DEMO_PASSWORD), role="admin", email_verified=True)
             db.add(user)
             db.flush()
             print(f"Created demo user {DEMO_EMAIL}")

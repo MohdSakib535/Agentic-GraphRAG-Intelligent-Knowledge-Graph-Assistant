@@ -6,9 +6,9 @@ Flow: ``/auth/google/login`` stores ``state`` + PKCE verifier + nonce in Redis a
 the browser to the frontend with a short-lived single-use code; the frontend trades that code for JWTs
 at ``/auth/google/exchange``. Tokens never appear in a URL, and nothing here is logged except outcomes.
 
-Provisioning: an existing account (by Google subject, else by verified email) signs in; otherwise a user
-whose Google Workspace domain (``hd``) is claimed by a tenant joins it as a member; otherwise a new tenant
-is created with the user as admin, claiming their Workspace domain so colleagues join it automatically.
+Provisioning: an existing account (by Google subject, else by *verified* email - never an unverified one) signs
+in; otherwise a user whose Google Workspace domain (``hd``) an admin has claimed joins that workspace as a member;
+otherwise a new workspace is created with the user as admin. Domains are only claimed explicitly by an admin.
 """
 
 from __future__ import annotations
@@ -147,7 +147,15 @@ class GoogleLogin:
         user = (await self.db.execute(select(User).where(User.google_sub == sub))).scalar_one_or_none()
         if user is None:
             user = (await self.db.execute(select(User).where(User.email == email))).scalar_one_or_none()
-            if user is not None:  # Google verified this email: link the existing account
+            if user is not None:
+                # Link only an account whose owner already proved this mailbox. An unverified account may have been
+                # registered (or created by another workspace's admin) by someone else with this address -
+                # linking it would hand the real owner's Google identity to that workspace (pre-account hijacking).
+                if not user.email_verified:
+                    raise GoogleLoginError(
+                        "An account with this email exists but its address was never verified. Use the link in "
+                        "its verification email, or 'Forgot password', then sign in with Google.",
+                        code="ACCOUNT_EXISTS_UNVERIFIED")
                 user.google_sub = sub
                 record_audit(self.db, "auth.google_linked", tenant_id=user.tenant_id, user_id=user.id)
         if user is None:
@@ -156,13 +164,15 @@ class GoogleLogin:
                 tenant = (await self.db.execute(select(Tenant).where(Tenant.sso_domain == hd))).scalar_one_or_none()
             role = "member"
             if tenant is None:
+                # A new workspace never claims the Workspace domain by itself: an admin claims it explicitly
+                # (PUT /auth/tenant/sso-domain), so the first person to sign in cannot capture a whole company.
                 tenant_name = hd or f"{name or email.split('@')[0]}'s workspace"
-                tenant = Tenant(name=tenant_name, slug=_slugify(tenant_name), sso_domain=hd)
+                tenant = Tenant(name=tenant_name, slug=_slugify(tenant_name))
                 self.db.add(tenant)
                 await self.db.flush()
                 role = "admin"
             user = User(tenant_id=tenant.id, email=email, full_name=name, password_hash=None,
-                        auth_provider="google", google_sub=sub, role=role)
+                        auth_provider="google", google_sub=sub, role=role, email_verified=True)
             self.db.add(user)
             try:
                 await self.db.flush()
@@ -173,6 +183,7 @@ class GoogleLogin:
                          details={"provider": "google", "role": role})
         if not user.is_active:
             raise AuthenticationError("This account is disabled", code="ACCOUNT_DISABLED")
+        user.google_hd = hd
         await self.db.commit()
         return user
 

@@ -26,6 +26,7 @@ from app.agents.nodes.common import (
 from app.agents.state import INSUFFICIENT_EVIDENCE_ANSWER
 from app.core.errors import AppError
 from app.llm.client import to_messages
+from app.llm.safety import UNTRUSTED_DATA_RULE, fence
 
 DIRECT_ANSWER = (
     "Hi! I'm your knowledge-graph assistant. Ask me about the people, projects, technologies and documents "
@@ -40,7 +41,9 @@ Rules:
 - Never use outside knowledge, never guess, never invent names, numbers or relationships.
 - Prefer knowledge-graph facts for relationship questions; use passages for explanations.
 - Be concise: lead with the direct answer, then supporting facts.
-- If the evidence does not contain the answer, reply with exactly: {_INSUFFICIENT_SENTINEL}"""
+- If the evidence does not contain the answer, reply with exactly: {_INSUFFICIENT_SENTINEL}
+
+{UNTRUSTED_DATA_RULE}"""
 
 
 def _user_prompt(state: dict[str, Any], evidence: Evidence, strict: bool, unsupported: list[str]) -> str:
@@ -53,7 +56,7 @@ def _user_prompt(state: dict[str, Any], evidence: Evidence, strict: bool, unsupp
     hints = ""
     if state.get("answer_candidates"):
         hints = f"\nGraph traversal answer candidates: {', '.join(state['answer_candidates'][:10])}"
-    return f"Evidence:\n{evidence.prompt_text}\n{hints}\n\nQuestion: {question}{extra}"
+    return f"Evidence:\n{fence(evidence.prompt_text)}\n{hints}\n\nQuestion: {question}{extra}"
 
 
 def make_generate_answer(deps: AgentDeps) -> Any:

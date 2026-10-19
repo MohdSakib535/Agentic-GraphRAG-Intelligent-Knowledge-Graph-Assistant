@@ -48,6 +48,7 @@ class TokenClaims:
     token_type: TokenType
     jti: str
     expires_at: datetime
+    issued_at_ms: int = 0  # millisecond issue time; tokens older than a user's sessions_revoked_at are rejected
 
 
 def create_token(
@@ -72,6 +73,7 @@ def create_token(
         "type": token_type,
         "jti": jti,
         "iat": int(now.timestamp()),
+        "iatm": int(now.timestamp() * 1000),
         "nbf": int(now.timestamp()),
         "exp": int(expires.timestamp()),
         "iss": settings.jwt_issuer,
@@ -109,4 +111,5 @@ def decode_token(token: str, expected_type: TokenType, settings: Settings | None
         token_type=expected_type,
         jti=str(payload["jti"]),
         expires_at=datetime.fromtimestamp(int(payload["exp"]), UTC),
+        issued_at_ms=int(payload.get("iatm") or int(payload["iat"]) * 1000),
     )

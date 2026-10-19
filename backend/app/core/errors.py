@@ -53,6 +53,10 @@ class RateLimitExceeded(AppError):
         self.retry_after = retry_after
 
 
+class QuotaExceeded(AppError):
+    code, status_code, message = "QUOTA_EXCEEDED", 403, "Your workspace has reached its usage limit"
+
+
 class InvalidFileError(AppError):
     code, status_code, message = "INVALID_FILE", 400, "The uploaded file is invalid"
 

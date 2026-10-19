@@ -49,6 +49,15 @@ def logout() -> None:
     clear_session()
 
 
+def current_user_id() -> str | None:
+    return (st.session_state.get("user") or {}).get("id")
+
+
+def can_modify(owner_id: str | None, managed: bool = False) -> bool:
+    """Mirrors the API rule: the uploader or an admin; connector-managed items are admin-only."""
+    return is_admin() or (not managed and owner_id is not None and owner_id == current_user_id())
+
+
 def is_admin() -> bool:
     return (st.session_state.get("user") or {}).get("role") == "admin"
 

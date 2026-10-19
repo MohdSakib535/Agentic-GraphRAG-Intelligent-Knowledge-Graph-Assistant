@@ -39,7 +39,12 @@ and abstains with *"I don't have enough information in the uploaded knowledge ba
 cp .env.example .env            # optionally set OPENAI_API_KEY; change the passwords and JWT secret
 docker compose up --build       # backend, celery-worker, celery-beat, frontend, postgres, neo4j, redis
 make seed                       # optional: demo user demo@techcorp.com / DemoPassw0rd + sample documents
+make mail                       # shows the newest verification / password-reset emails (development outbox)
 ```
+
+New accounts must **confirm their email address** before they can use the workspace. In development, emails are
+written to an outbox instead of being sent: run `make mail` and open the link. In production, set
+`MAIL_BACKEND=smtp` and the `SMTP_*` variables. The server refuses to start in production without them.
 
 | Service | URL |
 |---|---|
@@ -269,6 +274,14 @@ All configuration is environment-based (`backend/app/core/config.py`); secrets a
 | `RERANKER` | `score` | `none` \| `score` \| `cross_encoder` (optional `sentence-transformers`) |
 | `AGENT_MAX_RETRIES` | `3` | Query-rewrite budget |
 | `CORS_ORIGINS` | `http://localhost:8501` | Comma-separated; wildcards rejected in production |
+| `REQUIRE_EMAIL_VERIFICATION` | `true` | Unverified accounts can only see `/auth/me`, log out and resend the link |
+| `MAIL_BACKEND` / `MAIL_FROM` | `outbox` | `smtp` (required in production) \| `outbox` (`.eml` files, `make mail`) \| `disabled` |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_STARTTLS` / `SMTP_SSL` | – / `587` | Outgoing mail server |
+| `EMAIL_VERIFICATION_TTL_HOURS` / `PASSWORD_RESET_TTL_MINUTES` | `24` / `30` | Link lifetimes (single use) |
+| `RATE_LIMIT_FAIL_OPEN` | `false` | `false` = rate-limited endpoints and quota checks return 503 when Redis is down |
+| `QUOTA_MAX_DOCUMENTS` / `QUOTA_MAX_DATASETS` / `QUOTA_MAX_STORAGE_MB` | `1000` / `100` / `2048` | Per-workspace storage limits (0 = unlimited) |
+| `QUOTA_DAILY_QUESTIONS` / `QUOTA_DAILY_LLM_TOKENS` | `2000` / `2000000` | Per-workspace daily limits (chat + Chat-with-CSV; reset 00:00 UTC) |
+| `ALLOW_SSO_DOMAIN_CLAIMS` | `true` | Let admins claim their own Google Workspace domain |
 | `ANSWER_CACHE_ENABLED` / `ANSWER_CACHE_TTL_SECONDS` / `EMBEDDING_CACHE_TTL_SECONDS` | `true` / `1800` / `86400` | Redis answer & query-embedding caches |
 | `EVAL_LLM_JUDGE` | `true` | Use the LLM as evaluation judge when one is configured |
 | `OCR_ENABLED` / `OCR_LANGUAGE` / `OCR_DPI` | `true` / `eng` / `300` | OCR of image-only PDF pages (needs Tesseract; image build arg `INSTALL_OCR=true`) |
@@ -354,6 +367,9 @@ Interactive docs at **`/docs`** (Swagger, with descriptions and examples) and `/
 | POST / GET | `/evaluation/run` · `/evaluation/results` · `/evaluation/dataset` | Benchmark |
 | GET | `/health` · `/health/ready` · `/settings` | Probes · public (non-secret) config |
 | GET / PATCH | `/auth/users` · `/auth/users/{id}` | Admin: list users · change role, groups, active |
+| POST | `/auth/verify-email/send` · `/auth/verify-email/confirm` | Resend / confirm the email-verification link |
+| POST | `/auth/password/forgot` · `/auth/password/reset` | Password recovery by email (single-use link; signs out everywhere) |
+| PUT · GET | `/auth/tenant/sso-domain` · `/auth/tenant/usage` | Admin: claim/release Google Workspace domain · workspace usage & limits |
 | GET | `/auth/providers` · `/auth/google/login` · `/auth/google/callback` · POST `/auth/google/exchange` | Sign in with Google (OIDC + PKCE, single-use code) |
 | PUT | `/documents/{id}/access` | Admin: set a document's access groups |
 | GET | `/chat/conversations/{id}/export?format=markdown\|pdf` | Export a conversation |
@@ -623,6 +639,28 @@ against the Docker stack.
   Google's JWKS with audience, issuer, expiry, nonce and `email_verified`; tokens never travel in URLs (single-use
   2-minute code instead); optional domain allow-list.
 * **Graph curation**: admin-only, schema-validated, one transaction per edit, audited.
+* **Account security**:
+  * Email ownership is verified before a workspace can be used.
+  * "Forgot password" sends a single-use, 30-minute link and gives the same response whether or not the account
+    exists.
+  * A password reset signs the account out everywhere. Every access and refresh token issued before it is
+    rejected.
+  * Verification and reset tokens are stored only as hashes in Redis.
+* **No pre-account hijacking**: Google sign-in links only to an account whose email is already verified. Someone
+  who registers (or, as another workspace's admin, creates) an account with your address can't capture your Google
+  identity.
+* **Workspace domains** are never claimed automatically. An admin claims one explicitly, and only after signing in
+  with a Google Workspace account of that domain. Public mail domains are refused, a domain belongs to one workspace,
+  and people joining through it become members.
+* **Destructive actions**: only the uploader or an admin can delete or reprocess a document or dataset.
+  Connector-synced documents are admin-only. Seeing a file is never enough to destroy it.
+* **Prompt-injection hardening**:
+  * Retrieved passages, graph evidence, CSV cells and extraction input are fenced as untrusted data.
+  * Fake fence tags inside the content are neutralised.
+  * Every prompt that receives such content says never to follow instructions inside it.
+  * The verification step and citations still check every answer.
+* **Abuse & cost limits**: rate limits fail closed when Redis is down. Per-workspace quotas cover documents,
+  datasets, storage, daily questions and daily AI tokens. `GET /auth/tenant/usage` and the Settings page show them.
 
 ## Scaling
 
@@ -670,6 +708,8 @@ The design targets 10k+ users, millions of chunks and high chat concurrency:
   citations reference sections.
 * Uploads are stored on a shared volume; multi-node deployments should use object storage.
 * Neo4j Community has no role-based access control or multi-database; tenant isolation is enforced in the application.
+* An unverified self-registration can block Google sign-in for its address until the real owner uses "Forgot
+  password" (which proves the mailbox and takes the account over). The squatter can't hijack the account.
 * The access-token denylist fails open if Redis is unavailable (bounded by the 30-minute access-token lifetime);
   refresh tokens are always checked in PostgreSQL.
 

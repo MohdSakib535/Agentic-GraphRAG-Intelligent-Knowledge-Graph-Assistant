@@ -22,6 +22,7 @@ from app.llm.client import start_usage_tracking
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.retrieval.retriever import RETRIEVAL_VERSION
+from app.services import quotas
 from app.utils.text import truncate
 
 logger = get_logger(__name__)
@@ -173,6 +174,7 @@ class ChatService:
                 "confidence": response["confidence"], "answer_cache_hit": bool(cached),
             },
         )
+        await quotas.add_tokens(tid, usage.total_tokens)
         yield {"event": "completed", "data": response}
 
     def _answer_cache_digest(self, message: str, scope: AccessScope) -> str | None:

@@ -69,7 +69,7 @@ def _structured(schema_name: str, prompt: str) -> dict[str, Any]:
         return {"sql": 'SELECT "department", avg("annual_salary") AS avg_salary FROM data GROUP BY 1 ORDER BY 2 DESC',
                 "explanation": "Average salary per department"}
     if schema_name == "_Answer":
-        rows = re.search(r"Rows \(\d+\+?(?:, truncated)?\):\n(.+?)(?:\n|$)", prompt)
+        rows = re.search(r"Rows \(\d+\+?(?:, truncated)?\):\n(?:<untrusted_data>\n)?(.+?)(?:\n|$)", prompt)
         top = rows.group(1).split(" | ") if rows else ["?", "?"]
         return {"answer": f"{top[0]} has the highest average salary ({top[1]})."}
     if schema_name == "JudgeVerdict":
@@ -77,7 +77,8 @@ def _structured(schema_name: str, prompt: str) -> dict[str, Any]:
     if schema_name == "_SameEntity":
         return {"same_entity": False, "reason": "stub"}
     if schema_name == "_RawExtraction":
-        text = prompt.split('"""')[1] if '"""' in prompt else prompt
+        fenced = re.search(r"<untrusted_data>\n(.*?)\n</untrusted_data>", prompt, flags=re.S)
+        text = fenced.group(1) if fenced else prompt
         ents, rels = [], []
         for m in re.finditer(r"([A-Z][a-z]+) manages (Project [A-Z][a-z]+)", text):
             ents += [{"name": m.group(1), "type": "Person"}, {"name": m.group(2), "type": "Project"}]

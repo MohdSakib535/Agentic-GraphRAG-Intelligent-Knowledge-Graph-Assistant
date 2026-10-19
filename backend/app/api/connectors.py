@@ -95,7 +95,7 @@ async def delete_connector(connector_id: uuid.UUID, admin: AdminDep, db: DBSessi
         docs = (await db.execute(select(Document.id).where(Document.connector_id == connector.id))).scalars().all()
         service = DocumentService(db, settings, container.cache)
         for doc_id in docs:
-            await service.delete(admin.tenant_id, admin.id, doc_id)
+            await service.delete(admin.tenant_id, admin.id, doc_id, is_admin=True)
     await db.delete(connector)
     record_audit(db, "connector.delete", tenant_id=admin.tenant_id, user_id=admin.id, resource_type="connector",
                  resource_id=str(connector_id))

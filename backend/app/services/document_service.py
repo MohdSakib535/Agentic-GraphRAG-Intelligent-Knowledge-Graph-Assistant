@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy import func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.access import UNRESTRICTED, AccessScope, normalize_groups
+from app.core.access import UNRESTRICTED, AccessScope, ensure_can_modify, normalize_groups
 from app.core.config import Settings
 from app.core.errors import ConflictError, NotFoundError, RedisUnavailable
 from app.core.logging import get_logger
@@ -73,8 +73,9 @@ class DocumentService:
         await self.db.commit()
 
     async def reprocess(self, tenant_id: uuid.UUID, user_id: uuid.UUID, document_id: uuid.UUID,
-                        scope: AccessScope = UNRESTRICTED) -> IngestionJob:
+                        scope: AccessScope = UNRESTRICTED, *, is_admin: bool) -> IngestionJob:
         document = await self.get(tenant_id, document_id, scope)
+        ensure_can_modify(document.uploaded_by, user_id, is_admin, managed=document.connector_id is not None)
         document.status = DocumentStatus.PENDING
         job = IngestionJob(tenant_id=tenant_id, document_id=document.id, status=JobStatus.QUEUED,
                            stage=JobStage.QUEUED, stage_history=[], stats={})
@@ -134,8 +135,9 @@ class DocumentService:
         return document
 
     async def delete(self, tenant_id: uuid.UUID, user_id: uuid.UUID, document_id: uuid.UUID,
-                     scope: AccessScope = UNRESTRICTED) -> None:
+                     scope: AccessScope = UNRESTRICTED, *, is_admin: bool) -> None:
         document = await self.get(tenant_id, document_id, scope)
+        ensure_can_modify(document.uploaded_by, user_id, is_admin, managed=document.connector_id is not None)
         # Graph first: if Neo4j is down we fail before touching relational state.
         writer = GraphWriter(get_sync_driver(self.settings), self.settings)
         await asyncio.to_thread(writer.delete_document, str(tenant_id), str(document_id))

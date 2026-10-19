@@ -8,7 +8,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, status
 
-from app.core.dependencies import CurrentUserDep, DBSession
+from app.core.dependencies import CurrentUserDep, DBSession, SettingsDep
 from app.core.errors import RedisUnavailable
 from app.models.evaluation import EvaluationRun
 from app.schemas.common import ERROR_RESPONSES
@@ -18,6 +18,7 @@ from app.schemas.evaluation import (
     EvaluationRunOut,
     EvaluationRunRequest,
 )
+from app.services import quotas
 from app.services.evaluation_service import latest_results, load_dataset
 
 router = APIRouter(prefix="/evaluation", tags=["Evaluation"], responses=ERROR_RESPONSES)
@@ -25,8 +26,11 @@ router = APIRouter(prefix="/evaluation", tags=["Evaluation"], responses=ERROR_RE
 
 @router.post("/run", response_model=EvaluationRunOut, status_code=status.HTTP_202_ACCEPTED,
              summary="Start an evaluation run (Vector RAG vs GraphRAG vs Agentic GraphRAG)")
-async def run_evaluation(body: EvaluationRunRequest, user: CurrentUserDep, db: DBSession) -> EvaluationRunOut:
+async def run_evaluation(body: EvaluationRunRequest, user: CurrentUserDep, db: DBSession,
+                         settings: SettingsDep) -> EvaluationRunOut:
     from app.workers.tasks import run_evaluation as task
+
+    await quotas.check_tokens(settings, user.tenant_id)
 
     run = EvaluationRun(tenant_id=user.tenant_id, created_by=user.id, status="QUEUED", systems=list(body.systems),
                         summary={"options": {"categories": body.categories, "limit": body.limit}})

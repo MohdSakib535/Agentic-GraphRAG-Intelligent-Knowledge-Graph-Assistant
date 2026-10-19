@@ -10,7 +10,16 @@ from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
-from app.core.dependencies import CurrentUser, CurrentUserDep, DBSession, RateLimit, SettingsDep, require_admin
+from app.core.dependencies import (
+    AdminDep,
+    CurrentUser,
+    CurrentUserDep,
+    DBSession,
+    RateLimit,
+    SettingsDep,
+    UnverifiedUserDep,
+    require_admin,
+)
 from app.core.errors import AppError
 from app.core.logging import get_logger
 from app.models.tenant import Tenant
@@ -18,17 +27,22 @@ from app.models.user import User
 from app.schemas.auth import (
     AuthResponse,
     CreateUserRequest,
+    EmailRequest,
     LoginRequest,
     LogoutRequest,
     MeResponse,
     RefreshRequest,
     RegisterRequest,
+    ResetPasswordRequest,
+    SSODomainRequest,
     TenantOut,
+    TokenRequest,
     TokenResponse,
     UpdateUserRequest,
     UserOut,
 )
 from app.schemas.common import ERROR_RESPONSES
+from app.services import quotas
 from app.services.auth_service import AuthService
 from app.services.google_login import GoogleLogin
 
@@ -59,14 +73,14 @@ async def refresh(body: RefreshRequest, db: DBSession, settings: SettingsDep) ->
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, summary="Log out")
-async def logout(body: LogoutRequest, user: CurrentUserDep, db: DBSession, settings: SettingsDep) -> None:
+async def logout(body: LogoutRequest, user: UnverifiedUserDep, db: DBSession, settings: SettingsDep) -> None:
     """Revokes the current access token (until it expires) and the supplied refresh token."""
     await AuthService(db, settings).logout(user.id, user.tenant_id, user.token_jti, user.token_expires_at,
                                            body.refresh_token)
 
 
 @router.get("/me", response_model=MeResponse, summary="Current user and tenant")
-async def me(user: CurrentUserDep, db: DBSession) -> MeResponse:
+async def me(user: UnverifiedUserDep, db: DBSession) -> MeResponse:
     db_user = await db.get(User, user.id)
     tenant = await db.get(Tenant, user.tenant_id)
     return MeResponse(user=UserOut.model_validate(db_user), tenant=TenantOut.model_validate(tenant))
@@ -102,7 +116,8 @@ class SSOExchangeRequest(BaseModel):
 
 @router.get("/providers", summary="Sign-in methods available on this deployment (public)")
 async def providers(settings: SettingsDep) -> dict[str, bool]:
-    return {"password": True, "google": settings.google_login_enabled}
+    return {"password": True, "google": settings.google_login_enabled,
+            "email_verification_required": settings.require_email_verification}
 
 
 @router.get("/google/login", dependencies=[auth_rate_limit], summary="Start Sign in with Google (browser redirect)")
@@ -132,3 +147,47 @@ async def google_callback(db: DBSession, settings: SettingsDep, code: Annotated[
 async def google_exchange(body: SSOExchangeRequest, db: DBSession, settings: SettingsDep) -> AuthResponse:
     user, tokens = await GoogleLogin(db, settings).exchange(body.code)
     return AuthResponse(**tokens.model_dump(), user=UserOut.model_validate(user))
+
+
+# ------------------------------------------------------------------ email verification & password reset
+@router.post("/verify-email/send", status_code=status.HTTP_202_ACCEPTED, dependencies=[auth_rate_limit],
+             summary="Email me a new verification link")
+async def resend_verification(user: UnverifiedUserDep, db: DBSession, settings: SettingsDep) -> dict[str, str]:
+    db_user = await db.get(User, user.id)
+    if db_user is not None and not db_user.email_verified:
+        await AuthService(db, settings).send_verification(db_user)
+    return {"status": "sent" if db_user is not None and not db_user.email_verified else "already_verified"}
+
+
+@router.post("/verify-email/confirm", response_model=UserOut, dependencies=[auth_rate_limit],
+             summary="Confirm an email address with the token from the email")
+async def confirm_email(body: TokenRequest, db: DBSession, settings: SettingsDep) -> UserOut:
+    return UserOut.model_validate(await AuthService(db, settings).confirm_email(body.token))
+
+
+@router.post("/password/forgot", status_code=status.HTTP_202_ACCEPTED, dependencies=[auth_rate_limit],
+             summary="Email a password-reset link")
+async def forgot_password(body: EmailRequest, db: DBSession, settings: SettingsDep) -> dict[str, str]:
+    """Same response whether or not the account exists, so it cannot be used to discover accounts."""
+    await AuthService(db, settings).forgot_password(body.email)
+    return {"status": "If an account exists for this address, a reset link has been sent."}
+
+
+@router.post("/password/reset", status_code=status.HTTP_204_NO_CONTENT, dependencies=[auth_rate_limit],
+             summary="Set a new password with the token from the email")
+async def reset_password(body: ResetPasswordRequest, db: DBSession, settings: SettingsDep) -> None:
+    """Also verifies the email address and signs the account out everywhere."""
+    await AuthService(db, settings).reset_password(body.token, body.new_password)
+
+
+# ------------------------------------------------------------------ Google Workspace domain (admin)
+@router.put("/tenant/sso-domain", response_model=TenantOut, summary="Claim or release your Google Workspace domain")
+async def set_sso_domain(body: SSODomainRequest, admin: AdminDep, db: DBSession, settings: SettingsDep) -> TenantOut:
+    """Colleagues who sign in with Google from a claimed domain join this workspace as members. Only an admin who
+    signed in with a Google account of that domain can claim it; a domain belongs to at most one workspace."""
+    return TenantOut.model_validate(await AuthService(db, settings).set_sso_domain(admin.id, admin.tenant_id, body.domain))
+
+
+@router.get("/tenant/usage", summary="My workspace's usage and limits")
+async def tenant_usage(user: CurrentUserDep, db: DBSession, settings: SettingsDep) -> dict[str, object]:
+    return await quotas.usage(db, settings, user.tenant_id)

@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from app.agents.nodes.common import AgentDeps, emit, key_terms, relevant_facts, step, verbalize
 from app.core.errors import AppError
 from app.llm.client import to_messages
+from app.llm.safety import fence, with_rule
 from app.retrieval.query_parsing import information_terms
 from app.utils.text import term_set, truncate
 
@@ -94,13 +95,14 @@ def make_grade_context(deps: AgentDeps) -> Any:
         if deps.llm is not None and AMBIGUOUS_BAND[0] <= grade < AMBIGUOUS_BAND[1]:
             evidence = "\n".join(f"- {truncate(c.get('text', ''), 600)}" for c in (state.get("vector_results") or [])[:5])
             facts = "\n".join(f"- {verbalize(f)}" for f in (state.get("graph_results") or [])[:15])
-            prompt = (f"Question: {state.get('standalone_question')}\n\nPassages:\n{evidence or '(none)'}\n\n"
-                      f"Graph facts:\n{facts or '(none)'}\n\nCan the question be fully answered from this evidence alone?")
+            prompt = (f"Question: {state.get('standalone_question')}\n\nPassages:\n{fence(evidence or '(none)')}\n\n"
+                      f"Graph facts:\n{fence(facts or '(none)')}\n\n"
+                      "Can the question be fully answered from this evidence alone?")
             try:
                 verdict = await deps.llm.astructured(
                     ContextGrade,
-                    to_messages("You grade retrieved evidence for a RAG system. Be strict: only mark sufficient "
-                                "if the evidence explicitly contains the answer.", prompt),
+                    to_messages(with_rule("You grade retrieved evidence for a RAG system. Be strict: only mark "
+                                          "sufficient if the evidence explicitly contains the answer."), prompt),
                     task="grade_context",
                 )
                 grade = round(0.4 * grade + 0.6 * verdict.relevance, 3)

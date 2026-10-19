@@ -9,7 +9,7 @@ from __future__ import annotations
 import streamlit as st
 
 from services.api_client import PUBLIC_API_URL, APIError
-from utils.session import get_client, is_admin, is_authenticated, set_session, sidebar_user_box
+from utils.session import get_client, is_admin, is_authenticated, logout, set_session, sidebar_user_box
 
 st.set_page_config(page_title="Agentic GraphRAG", page_icon="🕸️", layout="wide")
 
@@ -20,7 +20,77 @@ SSO_ERRORS = {
     "GOOGLE_STATE_INVALID": "The sign-in request expired. Please try again.",
     "GOOGLE_LOGIN_CANCELLED": "Google sign-in was cancelled.",
     "ACCOUNT_DISABLED": "This account is disabled. Contact your workspace administrator.",
+    "ACCOUNT_EXISTS_UNVERIFIED": ("An account with this email already exists but its address was never verified. "
+                                  "Open the link in its verification email, or use 'Forgot password', then sign in "
+                                  "with Google."),
 }
+
+
+def handle_email_links() -> None:
+    """Links from verification / reset emails land here; tokens are removed from the address bar at once."""
+    params = st.query_params
+    if "verify_token" in params:
+        token = params["verify_token"]
+        st.query_params.clear()
+        try:
+            user = get_client().confirm_email(token)
+        except APIError as exc:
+            st.session_state["auth_error"] = str(exc)
+        else:
+            st.session_state["notice"] = "Your email address is verified."
+            if (st.session_state.get("user") or {}).get("id") == user.get("id"):
+                st.session_state["user"] = user
+    elif "reset_token" in params:
+        st.session_state["reset_token"] = params["reset_token"]
+        st.query_params.clear()
+
+
+def reset_password_view() -> None:
+    st.title("Choose a new password")
+    with st.form("reset"):
+        new = st.text_input("New password", type="password", autocomplete="new-password",
+                            help="At least 8 characters with upper- and lower-case letters and a digit.")
+        confirm = st.text_input("Confirm new password", type="password", autocomplete="new-password")
+        submitted = st.form_submit_button("Set password", type="primary")
+    if submitted:
+        if new != confirm:
+            st.error("Passwords do not match.")
+            return
+        try:
+            get_client().reset_password(st.session_state["reset_token"], new)
+        except APIError as exc:
+            st.error(str(exc))
+            return
+        st.session_state.pop("reset_token", None)
+        st.session_state["notice"] = "Password changed. You were signed out everywhere - log in with the new password."
+        st.rerun()
+    if st.button("Cancel"):
+        st.session_state.pop("reset_token", None)
+        st.rerun()
+
+
+def verify_email_view() -> None:
+    sidebar_user_box()
+    user = st.session_state.get("user") or {}
+    st.title("Verify your email address")
+    st.info(f"We sent a confirmation link to **{user.get('email')}**. Open it to activate your account - "
+            "until then the workspace is locked.")
+    cols = st.columns(3)
+    if cols[0].button("Send a new link", type="primary"):
+        try:
+            get_client().resend_verification()
+            st.success("A new link is on its way.")
+        except APIError as exc:
+            st.error(str(exc))
+    if cols[1].button("I've verified - continue"):
+        try:
+            st.session_state["user"] = get_client().me()["user"]
+        except APIError as exc:
+            st.error(str(exc))
+        st.rerun()
+    if cols[2].button("Log out"):
+        logout()
+        st.rerun()
 
 
 def handle_sso_redirect() -> None:
@@ -54,8 +124,10 @@ def google_button() -> None:
 def login_view() -> None:
     st.title("🕸️ Agentic GraphRAG")
     st.caption("Intelligent Knowledge Graph Assistant — graph + vector retrieval orchestrated by a LangGraph agent.")
-    if error := st.session_state.pop("sso_error", None):
+    if error := st.session_state.pop("sso_error", None) or st.session_state.pop("auth_error", None):
         st.error(error)
+    if notice := st.session_state.pop("notice", None):
+        st.success(notice)
     google_button()
     login_tab, register_tab = st.tabs(["Log in", "Register"])
     with login_tab:
@@ -72,6 +144,14 @@ def login_view() -> None:
             else:
                 set_session(client, data)
                 st.rerun()
+        with st.expander("Forgot password?"):
+            with st.form("forgot"):
+                forgot_email = st.text_input("Account email", key="forgot_email")
+                if st.form_submit_button("Email me a reset link"):
+                    try:
+                        st.success(get_client().forgot_password(forgot_email.strip())["status"])
+                    except APIError as exc:
+                        st.error(str(exc))
     with register_tab:
         with st.form("register"):
             full_name = st.text_input("Full name")
@@ -138,8 +218,25 @@ ADMIN_PAGES = {
     "connectors": st.Page("pages/9_Connectors.py", title="Connectors", icon="🔌"),
 }
 
+def needs_verification() -> bool:
+    user = st.session_state.get("user") or {}
+    if user.get("email_verified", True):
+        return False
+    try:
+        providers = st.session_state.get("auth_providers") or get_client().auth_providers()
+        st.session_state["auth_providers"] = providers
+    except APIError:
+        return True
+    return bool(providers.get("email_verification_required", True))
+
+
 handle_sso_redirect()
-if is_authenticated():
+handle_email_links()
+if st.session_state.get("reset_token"):
+    navigation = st.navigation([st.Page(reset_password_view, title="Reset password", icon="🔑", default=True)])
+elif is_authenticated() and needs_verification():
+    navigation = st.navigation([st.Page(verify_email_view, title="Verify email", icon="✉️", default=True)])
+elif is_authenticated():
     home = st.Page(home_view, title="Home", icon="🏠", default=True)
     sections: dict[str, list] = {"Workspace": [home, *PAGES.values()]}
     if is_admin():

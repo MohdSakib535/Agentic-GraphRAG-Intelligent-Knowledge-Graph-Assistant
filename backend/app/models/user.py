@@ -20,11 +20,17 @@ class User(UUIDPrimaryKey, TimestampMixin, Base):
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     auth_provider: Mapped[str] = mapped_column(String(20), default="password", nullable=False)
     google_sub: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
+    # Google Workspace domain ("hd" claim) from the user's last Google sign-in; None for personal Google accounts.
+    google_hd: Mapped[str | None] = mapped_column(String(253))
     # Access groups used for document-level permissions inside the tenant.
     groups: Mapped[list[Any]] = mapped_column(default=list, nullable=False)
     role: Mapped[str] = mapped_column(String(20), default="member", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Proven ownership of the email address (verification link, password reset, or a verified Google identity).
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Every access/refresh token issued before this instant is rejected (password reset, account takeover, ...).
+    sessions_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class RefreshToken(UUIDPrimaryKey, TimestampMixin, Base):

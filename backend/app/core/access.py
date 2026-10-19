@@ -131,3 +131,15 @@ def compute_scope_sync(db: Session, tenant_id: uuid.UUID, user_groups: Sequence[
         return UNRESTRICTED
     rows = db.execute(_denied_query(tenant_id)).all()
     return _scope_from_rows(rows, user_groups, is_admin)
+
+
+def ensure_can_modify(owner_id: uuid.UUID | None, user_id: uuid.UUID, is_admin: bool, *, managed: bool = False) -> None:
+    """Destructive actions (delete, reprocess) are limited to the uploader and admins.
+
+    ``managed`` resources (synced by a connector) can only be changed by admins - the next sync owns them.
+    Seeing a resource is never enough to destroy it.
+    """
+    if is_admin:
+        return
+    if managed or owner_id is None or owner_id != user_id:
+        raise AuthorizationError("Only the uploader or a workspace admin can change this", code="NOT_OWNER")

@@ -55,9 +55,24 @@ def test_google_login_provisioning(client, google) -> None:
     domain = f"acme-{uuid.uuid4().hex[:6]}.com"
     founder = _sign_in(client, google, sub=f"g-{uuid.uuid4().hex}", email=f"ceo@{domain}", hd=domain)
     assert founder["user"]["role"] == "admin" and founder["user"]["auth_provider"] == "google"
+    assert founder["user"]["email_verified"] is True
+    founder_h = {"Authorization": f"Bearer {founder['access_token']}"}
+    # No automatic domain capture: a colleague signing in first gets their own workspace.
+    early = _sign_in(client, google, sub=f"g-{uuid.uuid4().hex}", email=f"early@{domain}", hd=domain)
+    assert early["user"]["tenant_id"] != founder["user"]["tenant_id"]
+    # Claiming needs proof: a Google sign-in from that Workspace domain. Public and other domains are refused.
+    assert client.put(f"{API}/auth/tenant/sso-domain", headers=founder_h,
+                      json={"domain": "gmail.com"}).json()["error"]["code"] == "INVALID_SSO_DOMAIN"
+    assert client.put(f"{API}/auth/tenant/sso-domain", headers=founder_h,
+                      json={"domain": "other-company.com"}).json()["error"]["code"] == "SSO_DOMAIN_NOT_PROVEN"
+    claimed = client.put(f"{API}/auth/tenant/sso-domain", headers=founder_h, json={"domain": domain})
+    assert claimed.status_code == 200 and claimed.json()["sso_domain"] == domain
+    early_h = {"Authorization": f"Bearer {early['access_token']}"}
+    taken = client.put(f"{API}/auth/tenant/sso-domain", headers=early_h, json={"domain": domain})
+    assert taken.status_code == 409 and taken.json()["error"]["code"] == "SSO_DOMAIN_TAKEN"
     colleague = _sign_in(client, google, sub=f"g-{uuid.uuid4().hex}", email=f"dev@{domain}", hd=domain)
     assert colleague["user"]["role"] == "member"
-    assert colleague["user"]["tenant_id"] == founder["user"]["tenant_id"]  # Workspace domain joins the tenant
+    assert colleague["user"]["tenant_id"] == founder["user"]["tenant_id"]  # claimed domain joins the workspace
     me = client.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {colleague['access_token']}"}).json()
     assert me["tenant"]["id"] == founder["user"]["tenant_id"]
     # SSO-only accounts cannot use password login.
@@ -68,10 +83,15 @@ def test_google_login_provisioning(client, google) -> None:
     assert solo["user"]["tenant_id"] != founder["user"]["tenant_id"] and solo["user"]["role"] == "admin"
 
 
-def test_google_login_links_existing_password_account(client, google) -> None:
+def test_google_login_links_only_verified_accounts(client, google) -> None:
+    from mail_outbox import confirm_latest_verification
+
     email = f"linked-{uuid.uuid4().hex[:8]}@example.com"
     reg = client.post(f"{API}/auth/register", json={"email": email, "password": "Str0ngPassw0rd", "tenant_name": "Pw"})
     sub = f"g-{uuid.uuid4().hex}"
+    # Unverified (possibly squatted) account: never linked.
+    assert _sign_in(client, google, sub=sub, email=email) == {"error": "ACCOUNT_EXISTS_UNVERIFIED"}
+    confirm_latest_verification(client, email)
     first = _sign_in(client, google, sub=sub, email=email)
     assert first["user"]["id"] == reg.json()["user"]["id"]
     again = _sign_in(client, google, sub=sub, email=email.upper())

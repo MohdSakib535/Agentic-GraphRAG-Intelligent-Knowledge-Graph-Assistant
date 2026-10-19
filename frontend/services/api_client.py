@@ -120,6 +120,24 @@ class APIClient:
         self.tokens = Tokens(data["access_token"], data["refresh_token"])
         return data
 
+    def forgot_password(self, email: str) -> dict[str, Any]:
+        return self._request("POST", "/auth/password/forgot", retry=False, json={"email": email})
+
+    def reset_password(self, token: str, new_password: str) -> None:
+        self._request("POST", "/auth/password/reset", retry=False, json={"token": token, "new_password": new_password})
+
+    def confirm_email(self, token: str) -> dict[str, Any]:
+        return self._request("POST", "/auth/verify-email/confirm", retry=False, json={"token": token})
+
+    def resend_verification(self) -> dict[str, Any]:
+        return self._request("POST", "/auth/verify-email/send")
+
+    def tenant_usage(self) -> dict[str, Any]:
+        return self._request("GET", "/auth/tenant/usage")
+
+    def set_sso_domain(self, domain: str | None) -> dict[str, Any]:
+        return self._request("PUT", "/auth/tenant/sso-domain", json={"domain": domain})
+
     def list_users(self) -> list[dict[str, Any]]:
         return self._request("GET", "/auth/users")
 

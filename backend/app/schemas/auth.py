@@ -52,6 +52,25 @@ class CreateUserRequest(BaseModel):
     _pw = field_validator("password")(_check_password)
 
 
+class EmailRequest(BaseModel):
+    email: EmailStr
+
+
+class TokenRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    new_password: str = Field(min_length=8, max_length=128)
+
+    _pw = field_validator("new_password")(_check_password)
+
+
+class SSODomainRequest(BaseModel):
+    domain: str | None = Field(default=None, max_length=253, description="Your Google Workspace domain; null releases it")
+
+
 class UpdateUserRequest(BaseModel):
     role: str | None = Field(default=None, pattern="^(member|admin)$")
     groups: list[str] | None = Field(default=None, max_length=20)
@@ -91,6 +110,7 @@ class UserOut(ORMModel):
     is_active: bool
     groups: list[str] = Field(default_factory=list)
     auth_provider: str = "password"
+    email_verified: bool = False
     created_at: datetime
 
 
@@ -98,6 +118,7 @@ class TenantOut(ORMModel):
     id: uuid.UUID
     name: str
     slug: str
+    sso_domain: str | None = None
 
 
 class MeResponse(BaseModel):

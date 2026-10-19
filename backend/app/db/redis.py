@@ -152,7 +152,7 @@ def invalidate_tenant_cache_sync(redis_url: str, tenant_id: str) -> None:
 class RateLimiter:
     """Sliding-window rate limiter backed by a Redis sorted set (atomic pipeline)."""
 
-    def __init__(self, client: aioredis.Redis, fail_open: bool = True) -> None:
+    def __init__(self, client: aioredis.Redis, fail_open: bool = False) -> None:
         self._client = client
         self._fail_open = fail_open
 

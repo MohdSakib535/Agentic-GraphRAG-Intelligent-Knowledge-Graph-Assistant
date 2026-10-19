@@ -34,7 +34,7 @@ RUN --mount=type=secret,id=build_ca,required=false \
 COPY . .
 
 RUN useradd --create-home --uid 10001 appuser \
-    && mkdir -p /data/uploads /opt/tiktoken \
+    && mkdir -p /data/uploads /data/mail /opt/tiktoken \
     && chown -R appuser:appuser /data /app /opt/tiktoken \
     && chmod +x /app/docker/entrypoint.sh
 

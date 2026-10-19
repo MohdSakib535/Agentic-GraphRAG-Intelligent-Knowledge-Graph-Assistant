@@ -59,6 +59,23 @@ fc = st.columns(3)
 for i, (label, enabled) in enumerate(features.items()):
     fc[i % 3].markdown(f"{'🟢' if enabled else '⚪'} {label}")
 
+st.subheader("Workspace usage")
+try:
+    usage = client.tenant_usage()
+except APIError:
+    usage = {}
+labels = {"documents": "Documents", "datasets": "CSV datasets", "storage_mb": "Storage (MB)",
+          "questions_today": "Questions today", "llm_tokens_today": "AI tokens today"}
+uc = st.columns(len(labels))
+for col, (key, label) in zip(uc, labels.items(), strict=True):
+    item = usage.get(key) or {}
+    used, limit = item.get("used"), item.get("limit") or 0
+    col.metric(label, "?" if used in (None, -1) else used, f"limit {limit}" if limit else "unlimited",
+               delta_color="off")
+    if limit and used not in (None, -1):
+        col.progress(min(1.0, float(used) / float(limit)))
+st.caption(f"Daily allowances reset at {usage.get('resets', '00:00 UTC')}. Limits are set by the server operator.")
+
 st.subheader("Service health")
 hc = st.columns(len(health["checks"]))
 for col, (name, check) in zip(hc, health["checks"].items(), strict=True):

@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from services.api_client import APIError
-from utils.session import handle_api_error, is_admin, parse_groups, require_auth, sidebar_user_box
+from utils.session import can_modify, handle_api_error, is_admin, parse_groups, require_auth, sidebar_user_box
 
 st.set_page_config(page_title="Documents · Agentic GraphRAG", page_icon="📄", layout="wide")
 client = require_auth()
@@ -114,8 +114,12 @@ doc = labels[choice]
 c1, c2, c3 = st.columns([2, 1, 1])
 with c1:
     st.markdown(f"**{doc['title'] or doc['filename']}**")
+allowed = can_modify(doc.get("uploaded_by"), managed=doc.get("connector_id") is not None)
+if not allowed:
+    st.caption("Only the uploader or a workspace admin can reprocess or delete this document"
+               + (" (it is managed by a connector)." if doc.get("connector_id") else "."))
 with c2:
-    if st.button("🔄 Reprocess"):
+    if st.button("🔄 Reprocess", disabled=not allowed):
         try:
             client.reprocess_document(doc["id"])
             st.session_state["watch_document"] = doc["id"]
@@ -123,8 +127,8 @@ with c2:
         except APIError as exc:
             st.error(str(exc))
 with c3:
-    confirm = st.checkbox("Confirm delete")
-    if st.button("🗑️ Delete", disabled=not confirm, type="secondary"):
+    confirm = st.checkbox("Confirm delete", disabled=not allowed)
+    if st.button("🗑️ Delete", disabled=not (confirm and allowed), type="secondary"):
         try:
             client.delete_document(doc["id"])
             st.success("Document deleted.")

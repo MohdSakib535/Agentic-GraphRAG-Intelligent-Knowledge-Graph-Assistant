@@ -122,7 +122,33 @@ class Settings(BaseSettings):
     rate_limit_chat: str = "30/minute"
     rate_limit_upload: str = "10/hour"
     rate_limit_default: str = "120/minute"
-    rate_limit_fail_open: bool = True
+    # When Redis is unreachable, rate-limited endpoints (auth, chat, upload) and quota checks return 503 instead of
+    # running unlimited. Set true only if availability matters more than abuse/cost protection.
+    rate_limit_fail_open: bool = False
+
+    # ------------------------------------------------- Accounts & email
+    # Unverified accounts can only read /auth/me, log out and request a new verification email.
+    require_email_verification: bool = True
+    email_verification_ttl_hours: int = 24
+    password_reset_ttl_minutes: int = 30
+    # smtp (production) | outbox (writes .eml files to MAIL_OUTBOX_DIR - development) | disabled
+    mail_backend: Literal["smtp", "outbox", "disabled"] = "outbox"
+    mail_from: str = "Agentic GraphRAG <no-reply@localhost>"
+    mail_outbox_dir: str = "/tmp/graphrag-mail-outbox"
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_starttls: bool = True
+    smtp_ssl: bool = False
+    smtp_timeout_seconds: float = 15.0
+
+    # ------------------------------------------------- Workspace quotas (0 = unlimited)
+    quota_max_documents: int = 1000
+    quota_max_storage_mb: int = 2048  # documents + datasets
+    quota_max_datasets: int = 100
+    quota_daily_questions: int = 2000  # chat turns + Chat-with-CSV questions per workspace per UTC day
+    quota_daily_llm_tokens: int = 2_000_000  # prompt + completion tokens per workspace per UTC day
 
     # ------------------------------------------------------------ Retrieval
     chunk_size: int = 800
@@ -175,6 +201,9 @@ class Settings(BaseSettings):
     google_auth_url: str = "https://accounts.google.com/o/oauth2/v2/auth"
     google_jwks_url: str = "https://www.googleapis.com/oauth2/v3/certs"
     google_allowed_domains: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # Admins may claim their own Google Workspace domain so colleagues signing in with Google join the workspace
+    # (as members). Domains are never claimed automatically.
+    allow_sso_domain_claims: bool = True
     frontend_url: str = "http://localhost:8501"
 
     # ------------------------------------------------------- Observability
@@ -220,6 +249,8 @@ class Settings(BaseSettings):
                 raise ValueError("JWT_SECRET_KEY must be a strong secret (>= 32 chars) in production")
             if "*" in self.cors_origins:
                 raise ValueError("Wildcard CORS origins are not allowed in production")
+            if self.require_email_verification and self.mail_backend != "smtp":
+                raise ValueError("Production requires MAIL_BACKEND=smtp so verification and reset emails are delivered")
         return self
 
     # ------------------------------------------------------------- Computed

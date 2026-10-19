@@ -21,6 +21,7 @@ from rapidfuzz import fuzz
 from app.core.errors import AppError
 from app.datasets.sql_safety import QueryResult, SQLRejected, validate_sql
 from app.llm.client import LLMClient, to_messages
+from app.llm.safety import UNTRUSTED_DATA_RULE, fence
 from app.utils.text import STOPWORDS, content_terms
 
 
@@ -335,10 +336,12 @@ class _Answer(BaseModel):
 _SQL_SYSTEM = """You write a single DuckDB SQL SELECT query over one table named `data` to answer a question.
 Rules: use only the listed columns (exact names, double-quoted if needed); never use other tables, files or
 table functions; prefer aggregates/GROUP BY for analytical questions; add ORDER BY for rankings; LIMIT row
-listings to 50. Return the SQL and a one-sentence explanation."""
+listings to 50. Return the SQL and a one-sentence explanation.
+""" + UNTRUSTED_DATA_RULE
 
 _ANSWER_SYSTEM = """Answer the user's question using ONLY the query result rows provided. State numbers exactly as
-given (you may round sensibly). If the result is empty, say no rows matched. Do not invent values."""
+given (you may round sensibly). If the result is empty, say no rows matched. Do not invent values.
+""" + UNTRUSTED_DATA_RULE
 
 
 def schema_text(columns: list[dict[str, Any]], row_count: int) -> str:
@@ -362,7 +365,7 @@ class LLMPlanner:
         self.schema = schema_text(columns, row_count)
 
     async def plan(self, question: str, run: Runner) -> tuple[Plan, QueryResult]:
-        prompt = f"{self.schema}\n\nQuestion: {question}"
+        prompt = f"{fence(self.schema)}\n\nQuestion: {question}"  # sample values are CSV content
         last_error = ""
         for _ in range(2):  # one self-repair attempt
             generated = await self.llm.astructured(
@@ -378,6 +381,6 @@ class LLMPlanner:
     async def answer(self, question: str, result: QueryResult) -> str:
         head = "\n".join(" | ".join(str(v) for v in row) for row in result.rows[:50])
         prompt = (f"Question: {question}\nColumns: {' | '.join(result.columns)}\nRows ({len(result.rows)}"
-                  f"{'+, truncated' if result.truncated else ''}):\n{head or '(no rows)'}")
+                  f"{'+, truncated' if result.truncated else ''}):\n{fence(head or '(no rows)')}")
         out = await self.llm.astructured(_Answer, to_messages(_ANSWER_SYSTEM, prompt), task="dataset_answer")
         return out.answer

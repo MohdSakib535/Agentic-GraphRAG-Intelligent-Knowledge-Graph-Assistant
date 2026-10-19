@@ -17,6 +17,7 @@ class DatasetOut(ORMModel):
     row_count: int
     columns: list[dict[str, Any]]
     access_groups: list[str]
+    uploaded_by: uuid.UUID | None = None
     created_at: datetime
 
 

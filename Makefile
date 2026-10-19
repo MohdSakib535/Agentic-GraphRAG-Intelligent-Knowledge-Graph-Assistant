@@ -1,4 +1,4 @@
-.PHONY: help up down logs build ps seed reindex migrate test test-unit test-integration lint samples eval clean
+.PHONY: help up down logs build ps seed reindex mail migrate test test-unit test-integration lint samples eval clean
 
 COMPOSE ?= docker compose
 
@@ -25,6 +25,9 @@ build: ## Build images
 
 migrate: ## Run Alembic migrations
 	$(COMPOSE) exec backend alembic upgrade head
+
+mail: ## Show the newest development emails (verification / password-reset links)
+	$(COMPOSE) exec backend sh -c 'ls -t /data/mail/*.eml 2>/dev/null | head -3 | xargs -r cat'
 
 reindex: ## Re-embed all chunks with the configured embedding provider (after switching OpenAI <-> Bedrock)
 	$(COMPOSE) exec backend python -m app.scripts.reindex_embeddings

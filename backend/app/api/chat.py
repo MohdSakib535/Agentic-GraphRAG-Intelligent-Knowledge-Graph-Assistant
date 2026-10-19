@@ -25,7 +25,7 @@ from app.core.errors import AppError, error_payload
 from app.core.logging import get_logger, request_id_ctx
 from app.schemas.chat import ChatRequest, ChatResponse, ConversationOut, FeedbackRequest, MessageOut
 from app.schemas.common import ERROR_RESPONSES
-from app.services import export_service
+from app.services import export_service, quotas
 from app.services.chat_service import ChatService
 from app.services.feedback_service import FeedbackService
 
@@ -38,6 +38,7 @@ logger = get_logger(__name__)
 async def chat(body: ChatRequest, user: CurrentUserDep, scope: AccessScopeDep, db: DBSession,
                container: ContainerDep) -> ChatResponse:
     """Runs the LangGraph agent: analyze -> route -> retrieve -> grade -> (rewrite) -> generate -> verify."""
+    await quotas.consume_question(container.settings, user.tenant_id)
     service = ChatService(db, container)
     conversation = await service.get_or_create_conversation(user.tenant_id, user.id, body.conversation_id, body.message)
     result = await service.run_turn(user.tenant_id, user.id, conversation, body.message, scope)
@@ -49,6 +50,7 @@ async def chat(body: ChatRequest, user: CurrentUserDep, scope: AccessScopeDep, d
                                   "retrieval_completed, reasoning, token, citation, verification, completed events")
 async def chat_stream(body: ChatRequest, user: CurrentUserDep, scope: AccessScopeDep, db: DBSession,
                       container: ContainerDep) -> EventSourceResponse:
+    await quotas.consume_question(container.settings, user.tenant_id)
     service = ChatService(db, container)
     conversation = await service.get_or_create_conversation(user.tenant_id, user.id, body.conversation_id, body.message)
     request_id = request_id_ctx.get()
