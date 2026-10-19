@@ -1,5 +1,14 @@
 # Agentic GraphRAG — Intelligent Knowledge Graph Assistant
 
+> **Enterprise knowledge assistant that turns your documents into a Neo4j knowledge graph and answers questions
+> with a self-correcting LangGraph agent** — vector, graph and hybrid retrieval, grounded answers with citations,
+> multi-tenant with document-level permissions, Chat with CSV, Google Drive sync, and one switch between OpenAI and
+> Amazon Bedrock. FastAPI · Streamlit · LangGraph · Neo4j · PostgreSQL · Redis · Celery · Docker.
+
+**Topics:** `graphrag` `rag` `knowledge-graph` `langgraph` `langchain` `neo4j` `fastapi` `streamlit` `llm`
+`ai-agent` `amazon-bedrock` `openai` `multi-tenant` `text-to-sql` `python`
+
+
 An enterprise knowledge assistant that turns PDF/DOCX/TXT/Markdown documents into a **Neo4j knowledge graph + vector index**, and answers questions with a **LangGraph agent** that decides — per question — whether to use vector search, graph traversal or hybrid retrieval, grades its evidence, rewrites the query when evidence is weak (max 3 retries), and verifies that the final answer is grounded and cited.
 
 It is not a "PDF chatbot": the agent never sends a question straight to an LLM. Every answer goes through
