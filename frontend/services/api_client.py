@@ -126,12 +126,6 @@ class APIClient:
     def reset_password(self, token: str, new_password: str) -> None:
         self._request("POST", "/auth/password/reset", retry=False, json={"token": token, "new_password": new_password})
 
-    def confirm_email(self, token: str) -> dict[str, Any]:
-        return self._request("POST", "/auth/verify-email/confirm", retry=False, json={"token": token})
-
-    def resend_verification(self) -> dict[str, Any]:
-        return self._request("POST", "/auth/verify-email/send")
-
     def tenant_usage(self) -> dict[str, Any]:
         return self._request("GET", "/auth/tenant/usage")
 

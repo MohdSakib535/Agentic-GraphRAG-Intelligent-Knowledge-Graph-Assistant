@@ -44,8 +44,7 @@ x-backend-env: &backend-env
   AGENT_MAX_RETRIES: ${AGENT_MAX_RETRIES:-3}
   CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8501}
   UPLOAD_DIR: /data/uploads
-  # Accounts: unverified users are locked out of the API until they confirm their email address
-  REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-true}
+  # Mail is only used for password-reset links
   MAIL_BACKEND: ${MAIL_BACKEND:-outbox}          # smtp in production; outbox = .eml files (see `make mail`)
   MAIL_OUTBOX_DIR: /data/mail
   MAIL_FROM: ${MAIL_FROM:-Agentic GraphRAG <no-reply@localhost>}

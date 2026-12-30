@@ -70,7 +70,6 @@ class AuthService:
                      resource_id=str(user.id))
         tokens = await self._issue_tokens(user)
         await self.db.commit()
-        await self.send_verification(user)
         return user, tokens
 
     async def create_user(self, admin: User | None, tenant_id: uuid.UUID, data: CreateUserRequest) -> User:
@@ -84,7 +83,6 @@ class AuthService:
         record_audit(self.db, "auth.user_created", tenant_id=tenant_id, user_id=admin.id if admin else None,
                      resource_type="user", resource_id=str(user.id))
         await self.db.commit()
-        await self.send_verification(user)  # the admin typed the address; its owner still has to prove it
         return user
 
     async def list_users(self, tenant_id: uuid.UUID) -> list[User]:
@@ -175,33 +173,13 @@ class AuthService:
         record_audit(self.db, "auth.logout", tenant_id=tenant_id, user_id=user_id)
         await self.db.commit()
 
-    # ------------------------------------------------- verification & recovery
+    # ------------------------------------------------- sessions & password recovery
     async def revoke_sessions(self, user: User) -> None:
         """Invalidate every access and refresh token issued to this user so far."""
         now = datetime.now(UTC)
         user.sessions_revoked_at = now
         await self.db.execute(update(RefreshToken).where(RefreshToken.user_id == user.id,
                                                          RefreshToken.revoked_at.is_(None)).values(revoked_at=now))
-
-    async def send_verification(self, user: User) -> bool:
-        if user.email_verified:
-            return False
-        token = await account_tokens.issue("verify", user.id, self.settings.email_verification_ttl_hours * 3600)
-        link = f"{self.settings.frontend_url.rstrip('/')}/?verify_token={token}"
-        body = (f"Confirm your email address for {self.settings.app_name}:\n\n{link}\n\n"
-                f"The link expires in {self.settings.email_verification_ttl_hours} hours. "
-                "If you did not create this account, ignore this email.")
-        return await send_mail(self.settings, user.email, "Confirm your email address", body, "verify_email")
-
-    async def confirm_email(self, token: str) -> User:
-        user_id = await account_tokens.consume("verify", token)
-        user = await self.db.get(User, user_id) if user_id else None
-        if user is None or not user.is_active:
-            raise AuthenticationError("This verification link is invalid or has expired", code="INVALID_VERIFICATION_TOKEN")
-        user.email_verified = True
-        record_audit(self.db, "auth.email_verified", tenant_id=user.tenant_id, user_id=user.id)
-        await self.db.commit()
-        return user
 
     async def forgot_password(self, email: str) -> None:
         """Always succeeds from the caller's point of view (no account enumeration)."""

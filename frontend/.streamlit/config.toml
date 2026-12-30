@@ -5,5 +5,90 @@ enableXsrfProtection = true
 [browser]
 gatherUsageStats = false
 
+# ---------------------------------------------------------------------------
+# Look and feel
+#
+# Streamlit follows the visitor's light/dark system setting and picks the
+# matching palette below. Options shared by both live in [theme]; colours live
+# in [theme.light] / [theme.dark] (plus their .sidebar variants).
+#
+# * Status colours (green/orange/yellow/red/blue/violet/gray) drive the badges
+#   used for document status, answer confidence and so on. The *TextColor values
+#   are chosen so badge text keeps >= 4.5:1 contrast on its tint.
+# * chartCategoricalColors is the validated 8-hue categorical palette (CVD-safe
+#   adjacent pairs, light and dark steps). Charts must use these in order and
+#   never cycle past eight; see frontend/components/charts.py.
+# * Fonts stay on the bundled Source Sans: no font is fetched from a CDN.
+# ---------------------------------------------------------------------------
 [theme]
 primaryColor = "#6C4BD8"
+baseRadius = "0.75rem"
+buttonRadius = "0.6rem"
+showWidgetBorder = true
+showSidebarBorder = true
+headingFontSizes = ["2rem", "1.5rem", "1.2rem", "1.05rem", "0.95rem", "0.85rem"]
+headingFontWeights = [700, 650, 650, 600, 600, 600]
+metricValueFontSize = "1.85rem"
+metricValueFontWeight = 650
+
+[theme.light]
+primaryColor = "#6C4BD8"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F5F4FA"
+textColor = "#1D1B2F"
+linkColor = "#5B3FC7"
+codeTextColor = "#5B3FC7"
+codeBackgroundColor = "#F3F1FA"
+borderColor = "#E3E0EE"
+dataframeBorderColor = "#E3E0EE"
+dataframeHeaderBackgroundColor = "#F5F4FA"
+redColor = "#DC3C3D"
+redTextColor = "#B42318"
+orangeColor = "#F18A59"
+orangeTextColor = "#A04A12"
+yellowColor = "#FBB315"
+yellowTextColor = "#7A5600"
+greenColor = "#0AAC23"
+greenTextColor = "#0B6B1F"
+blueColor = "#257DE0"
+blueTextColor = "#1B5DB5"
+violetColor = "#6C4BD8"
+violetTextColor = "#5B3FC7"
+grayColor = "#8A8FA3"
+grayTextColor = "#5A5F73"
+chartCategoricalColors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+
+[theme.light.sidebar]
+backgroundColor = "#F6F5FB"
+secondaryBackgroundColor = "#EAE7F6"
+
+[theme.dark]
+primaryColor = "#7B5FE6"
+backgroundColor = "#0F1016"
+secondaryBackgroundColor = "#171822"
+textColor = "#ECEAF7"
+linkColor = "#A99BF5"
+codeTextColor = "#B2A3F5"
+codeBackgroundColor = "#1D1E2B"
+borderColor = "#2B2C3D"
+dataframeBorderColor = "#2B2C3D"
+dataframeHeaderBackgroundColor = "#1D1E2B"
+redColor = "#DC3C3D"
+redTextColor = "#FF8B8C"
+orangeColor = "#F18A59"
+orangeTextColor = "#F6A072"
+yellowColor = "#FBB315"
+yellowTextColor = "#FBC74A"
+greenColor = "#0AAC23"
+greenTextColor = "#53C556"
+blueColor = "#338CED"
+blueTextColor = "#7DB7F5"
+violetColor = "#9887EF"
+violetTextColor = "#B2A3F5"
+grayColor = "#8A8FA3"
+grayTextColor = "#A9AEC2"
+chartCategoricalColors = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
+
+[theme.dark.sidebar]
+backgroundColor = "#13141C"
+secondaryBackgroundColor = "#1D1E2B"

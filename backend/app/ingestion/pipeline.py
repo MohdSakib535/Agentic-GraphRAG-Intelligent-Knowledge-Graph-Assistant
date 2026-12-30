@@ -29,6 +29,8 @@ from app.utils.text import clean_text
 logger = get_logger(__name__)
 
 StageCallback = Callable[[str, dict[str, Any]], None]
+# (stage, done, total): fine-grained progress inside a long stage, e.g. chunks extracted so far.
+ProgressCallback = Callable[[str, int, int], None]
 
 
 @dataclass
@@ -76,6 +78,7 @@ class IngestionPipeline:
         file_type: str,
         storage_path: str,
         on_stage: StageCallback | None = None,
+        on_progress: ProgressCallback | None = None,
     ) -> IngestionResult:
         timings: dict[str, int] = {}
         notify = on_stage or (lambda stage, detail: None)
@@ -120,8 +123,14 @@ class IngestionPipeline:
             return extractor.extract(record["text"], record["id"])
 
         workers = max(1, self.settings.llm_max_concurrency) if extractor.name == "llm" else 1
+        total = len(records)
+        step = max(1, total // 50)  # report about every 2% so a long book doesn't sit at one number
+        extractions: list[ChunkExtraction] = []
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            extractions = list(pool.map(extract, records))
+            for done, extraction in enumerate(pool.map(extract, records), start=1):
+                extractions.append(extraction)
+                if on_progress and (done % step == 0 or done == total):
+                    on_progress(JobStage.EXTRACTING_ENTITIES, done, total)
         n_entity_mentions = sum(len(x.entities) for x in extractions)
         mark(JobStage.EXTRACTING_RELATIONSHIPS, entity_mentions=n_entity_mentions)
         triples = [(r["id"], x.entities, x.relationships) for r, x in zip(records, extractions, strict=True)]

@@ -37,7 +37,6 @@ class CurrentUser:
     token_jti: str
     token_expires_at: datetime
     groups: tuple[str, ...] = ()
-    email_verified: bool = True
 
     @property
     def tenant(self) -> str:
@@ -55,11 +54,11 @@ def get_container(request: Request) -> Container:
 ContainerDep = Annotated[Container, Depends(get_container)]
 
 
-async def get_current_user_unverified(
+async def get_current_user(
     db: DBSession,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> CurrentUser:
-    """Authenticated user, whether or not their email is verified (only for /auth/me, logout, resend)."""
+    """The active user behind a valid, unrevoked access token."""
     from app.services.auth_service import sessions_revoked
 
     if credentials is None or credentials.scheme.lower() != "bearer":
@@ -76,19 +75,9 @@ async def get_current_user_unverified(
     tenant_id_ctx.set(str(user.tenant_id))
     user_id_ctx.set(str(user.id))
     return CurrentUser(user.id, user.tenant_id, user.email, user.role, claims.jti, claims.expires_at,
-                       tuple(user.groups or []), bool(user.email_verified))
+                       tuple(user.groups or []))
 
 
-async def get_current_user(
-    user: Annotated[CurrentUser, Depends(get_current_user_unverified)], settings: SettingsDep
-) -> CurrentUser:
-    if settings.require_email_verification and not user.email_verified:
-        raise AuthorizationError("Verify your email address to continue. Check your inbox or request a new link.",
-                                 code="EMAIL_NOT_VERIFIED")
-    return user
-
-
-UnverifiedUserDep = Annotated[CurrentUser, Depends(get_current_user_unverified)]
 CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
 
 

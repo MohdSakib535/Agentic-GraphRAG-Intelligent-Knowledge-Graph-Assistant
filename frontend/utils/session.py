@@ -84,20 +84,6 @@ def require_auth() -> APIClient:
     return get_client()
 
 
-def sidebar_user_box() -> None:
-    with st.sidebar:
-        user = st.session_state.get("user") or {}
-        tenant = st.session_state.get("tenant") or {}
-        if user:
-            st.caption("Signed in as")
-            st.markdown(f"**{user.get('full_name') or user.get('email')}**")
-            if tenant:
-                st.caption(f"Workspace: {tenant.get('name')}")
-            if st.button("Log out", width="stretch"):
-                logout()
-                st.rerun()
-
-
 def handle_api_error(exc: APIError) -> None:
     if exc.status == 401:
         clear_session()

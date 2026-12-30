@@ -1,4 +1,4 @@
-.PHONY: help up down logs build ps seed reindex mail migrate test test-unit test-integration lint samples eval clean
+.PHONY: help up down logs build ps seed reindex mail migrate test test-unit test-integration lint samples load-test-data eval clean
 
 COMPOSE ?= docker compose
 
@@ -26,8 +26,12 @@ build: ## Build images
 migrate: ## Run Alembic migrations
 	$(COMPOSE) exec backend alembic upgrade head
 
-mail: ## Show the newest development emails (verification / password-reset links)
-	$(COMPOSE) exec backend sh -c 'ls -t /data/mail/*.eml 2>/dev/null | head -3 | xargs -r cat'
+mail: ## Show the newest development emails (password-reset links)
+	@$(COMPOSE) exec backend python -c "import email, email.policy, glob, os; \
+	files = sorted(glob.glob('/data/mail/*.eml'), key=os.path.getmtime, reverse=True)[:3]; \
+	print('No emails in the outbox yet.' if not files else ''); \
+	[print('=' * 60, '\nTo:', m['To'], '\nSubject:', m['Subject'], '\n\n' + m.get_body().get_content()) \
+	 for m in (email.message_from_bytes(open(f, 'rb').read(), policy=email.policy.default) for f in files)]"
 
 reindex: ## Re-embed all chunks with the configured embedding provider (after switching OpenAI <-> Bedrock)
 	$(COMPOSE) exec backend python -m app.scripts.reindex_embeddings
@@ -37,6 +41,12 @@ seed: ## Create demo user (demo@techcorp.com / DemoPassw0rd) and ingest sample d
 
 samples: ## Regenerate the sample corpus
 	cd backend && python -m app.scripts.generate_samples
+
+load-test-data: ## Generate larger PDFs + CSVs for scale testing into backend/data/load_test (ROWS=120000)
+	$(COMPOSE) run --rm --no-deps -T --entrypoint python \
+	  -v "$(CURDIR)/backend/app/scripts/generate_load_test_data.py:/app/app/scripts/generate_load_test_data.py:ro" \
+	  -v "$(CURDIR)/backend/data/load_test:/out" celery-worker \
+	  -m app.scripts.generate_load_test_data /out --rows $(or $(ROWS),120000)
 
 test: ## Run the full test suite (unit + integration when services are reachable)
 	cd backend && python -m pytest

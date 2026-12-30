@@ -6,13 +6,13 @@ the protected pages are registered only after a successful login.
 
 from __future__ import annotations
 
+import base64
+
 import streamlit as st
 
+from components import ui
 from services.api_client import PUBLIC_API_URL, APIError
-from utils.session import get_client, is_admin, is_authenticated, logout, set_session, sidebar_user_box
-
-st.set_page_config(page_title="Agentic GraphRAG", page_icon="🕸️", layout="wide")
-
+from utils.session import get_client, handle_api_error, is_admin, is_authenticated, set_session
 
 SSO_ERRORS = {
     "GOOGLE_EMAIL_UNVERIFIED": "Your Google email address is not verified.",
@@ -21,76 +21,88 @@ SSO_ERRORS = {
     "GOOGLE_LOGIN_CANCELLED": "Google sign-in was cancelled.",
     "ACCOUNT_DISABLED": "This account is disabled. Contact your workspace administrator.",
     "ACCOUNT_EXISTS_UNVERIFIED": ("An account with this email already exists but its address was never verified. "
-                                  "Open the link in its verification email, or use 'Forgot password', then sign in "
-                                  "with Google."),
+                                  "Use 'Forgot password' to prove you own it, then sign in with Google."),
 }
+
+HERO_FEATURES = [
+    ("hub", "Graph and vector search together",
+     "Questions are answered from a knowledge graph of your documents and from semantic search."),
+    ("fact_check", "Grounded answers with citations",
+     "Every answer is graded and verified against the evidence. No evidence means no guess."),
+    ("lock", "Private to your workspace",
+     "Workspaces are isolated, and documents can be restricted to access groups."),
+]
+HERO_ART = (
+    '<svg class="ui-hero__art" viewBox="0 0 200 200" fill="none" stroke="#fff" stroke-width="3" aria-hidden="true">'
+    '<line x1="40" y1="50" x2="150" y2="35"/><line x1="40" y1="50" x2="85" y2="130"/>'
+    '<line x1="150" y1="35" x2="85" y2="130"/><line x1="150" y1="35" x2="165" y2="120"/>'
+    '<line x1="85" y1="130" x2="165" y2="120"/><line x1="85" y1="130" x2="60" y2="180"/>'
+    '<g fill="#fff"><circle cx="40" cy="50" r="14"/><circle cx="150" cy="35" r="11"/>'
+    '<circle cx="85" cy="130" r="16"/><circle cx="165" cy="120" r="10"/><circle cx="60" cy="180" r="9"/></g></svg>'
+)
+
+
+def _logo_data_uri() -> str:
+    data = (ui.ASSETS / "logo-icon.svg").read_bytes()
+    return "data:image/svg+xml;base64," + base64.b64encode(data).decode()
+
+
+def hero_html() -> str:
+    items = "".join(
+        f'<li>{ui.icon(name)}<div><b>{ui.esc(title)}</b>{ui.esc(text)}</div></li>' for name, title, text in HERO_FEATURES
+    )
+    return (
+        f'<div class="ui-hero">{HERO_ART}'
+        f'<img class="ui-hero__logo" src="{_logo_data_uri()}" alt="" />'
+        f"<h2>{ui.esc(ui.BRAND)}</h2>"
+        "<p>An assistant that reads your documents, builds a knowledge graph from them and answers questions "
+        "with sources you can check.</p>"
+        f"<ul>{items}</ul></div>"
+    )
 
 
 def handle_email_links() -> None:
-    """Links from verification / reset emails land here; tokens are removed from the address bar at once."""
+    """Links from password-reset emails land here; the token is removed from the address bar at once."""
     params = st.query_params
-    if "verify_token" in params:
-        token = params["verify_token"]
-        st.query_params.clear()
-        try:
-            user = get_client().confirm_email(token)
-        except APIError as exc:
-            st.session_state["auth_error"] = str(exc)
-        else:
-            st.session_state["notice"] = "Your email address is verified."
-            if (st.session_state.get("user") or {}).get("id") == user.get("id"):
-                st.session_state["user"] = user
-    elif "reset_token" in params:
+    if "reset_token" in params:
         st.session_state["reset_token"] = params["reset_token"]
         st.query_params.clear()
 
 
+def auth_page_setup(title: str) -> None:
+    st.set_page_config(page_title=f"{title} · {ui.BRAND}", page_icon=ui.favicon(), layout="wide")
+    ui.apply_theme(login=True)
+    with st.container(horizontal=True, horizontal_alignment="right"):  # no sidebar here: switch in the corner
+        ui.theme_switch(width="content")
+
+
 def reset_password_view() -> None:
-    st.title("Choose a new password")
-    with st.form("reset"):
-        new = st.text_input("New password", type="password", autocomplete="new-password",
-                            help="At least 8 characters with upper- and lower-case letters and a digit.")
-        confirm = st.text_input("Confirm new password", type="password", autocomplete="new-password")
-        submitted = st.form_submit_button("Set password", type="primary")
-    if submitted:
-        if new != confirm:
-            st.error("Passwords do not match.")
-            return
-        try:
-            get_client().reset_password(st.session_state["reset_token"], new)
-        except APIError as exc:
-            st.error(str(exc))
-            return
-        st.session_state.pop("reset_token", None)
-        st.session_state["notice"] = "Password changed. You were signed out everywhere - log in with the new password."
-        st.rerun()
-    if st.button("Cancel"):
-        st.session_state.pop("reset_token", None)
-        st.rerun()
-
-
-def verify_email_view() -> None:
-    sidebar_user_box()
-    user = st.session_state.get("user") or {}
-    st.title("Verify your email address")
-    st.info(f"We sent a confirmation link to **{user.get('email')}**. Open it to activate your account - "
-            "until then the workspace is locked.")
-    cols = st.columns(3)
-    if cols[0].button("Send a new link", type="primary"):
-        try:
-            get_client().resend_verification()
-            st.success("A new link is on its way.")
-        except APIError as exc:
-            st.error(str(exc))
-    if cols[1].button("I've verified - continue"):
-        try:
-            st.session_state["user"] = get_client().me()["user"]
-        except APIError as exc:
-            st.error(str(exc))
-        st.rerun()
-    if cols[2].button("Log out"):
-        logout()
-        st.rerun()
+    auth_page_setup("Reset password")
+    _, middle, _ = st.columns([1, 1.6, 1])
+    with middle, st.container(border=True):
+        st.markdown("### Choose a new password")
+        st.caption("You will be signed out everywhere and can then log in with the new password.")
+        with st.form("reset", border=False):
+            new = st.text_input("New password", type="password", autocomplete="new-password",
+                                help="At least 8 characters with upper- and lower-case letters and a digit.")
+            confirm = st.text_input("Confirm new password", type="password", autocomplete="new-password")
+            submitted = st.form_submit_button("Set password", type="primary", width="stretch")
+        if submitted:
+            if new != confirm:
+                st.error("Passwords do not match.")
+                return
+            try:
+                get_client().reset_password(st.session_state["reset_token"], new)
+            except APIError as exc:
+                st.error(str(exc))
+                return
+            st.session_state.pop("reset_token", None)
+            st.session_state["notice"] = (
+                "Password changed. You were signed out everywhere - log in with the new password.")
+            st.rerun()
+        if st.button("Cancel", type="tertiary"):
+            st.session_state.pop("reset_token", None)
+            st.rerun()
 
 
 def handle_sso_redirect() -> None:
@@ -116,132 +128,176 @@ def google_button() -> None:
     except APIError:
         return
     if providers.get("google"):
-        st.link_button("Sign in with Google", f"{PUBLIC_API_URL}/auth/google/login", icon=":material/login:",
+        st.link_button("Continue with Google", f"{PUBLIC_API_URL}/auth/google/login", icon=":material/login:",
                        width="stretch")
         st.caption("or use your email and password")
 
 
 def login_view() -> None:
-    st.title("🕸️ Agentic GraphRAG")
-    st.caption("Intelligent Knowledge Graph Assistant — graph + vector retrieval orchestrated by a LangGraph agent.")
-    if error := st.session_state.pop("sso_error", None) or st.session_state.pop("auth_error", None):
-        st.error(error)
-    if notice := st.session_state.pop("notice", None):
-        st.success(notice)
-    google_button()
-    login_tab, register_tab = st.tabs(["Log in", "Register"])
-    with login_tab:
-        with st.form("login"):
-            email = st.text_input("Email", autocomplete="username")
-            password = st.text_input("Password", type="password", autocomplete="current-password")
-            submitted = st.form_submit_button("Log in", type="primary")
-        if submitted:
-            client = get_client()
-            try:
-                data = client.login(email.strip(), password)
-            except APIError as exc:
-                st.error(str(exc))
-            else:
-                set_session(client, data)
-                st.rerun()
-        with st.expander("Forgot password?"):
-            with st.form("forgot"):
-                forgot_email = st.text_input("Account email", key="forgot_email")
-                if st.form_submit_button("Email me a reset link"):
-                    try:
-                        st.success(get_client().forgot_password(forgot_email.strip())["status"])
-                    except APIError as exc:
-                        st.error(str(exc))
-    with register_tab:
-        with st.form("register"):
-            full_name = st.text_input("Full name")
-            r_email = st.text_input("Work email")
-            tenant = st.text_input("Organisation / workspace name", help="A new isolated workspace is created for you.")
-            r_password = st.text_input("Password", type="password",
-                                       help="At least 8 characters with upper- and lower-case letters and a digit.")
-            r_confirm = st.text_input("Confirm password", type="password")
-            r_submitted = st.form_submit_button("Create account", type="primary")
-        if r_submitted:
-            if r_password != r_confirm:
-                st.error("Passwords do not match.")
-            else:
+    auth_page_setup("Log in")
+    left, right = st.columns([1.1, 1], gap="large", vertical_alignment="center")
+    with left:
+        st.html(hero_html())
+    with right, st.container(border=True):
+        st.markdown("### Welcome")
+        st.caption("Sign in to your workspace, or create a new one.")
+        if error := st.session_state.pop("sso_error", None):
+            st.error(error)
+        if notice := st.session_state.pop("notice", None):
+            st.success(notice)
+        google_button()
+        login_tab, register_tab = st.tabs(["Log in", "Register"])
+        with login_tab:
+            with st.form("login", border=False):
+                email = st.text_input("Email", autocomplete="username", placeholder="you@company.com")
+                password = st.text_input("Password", type="password", autocomplete="current-password")
+                submitted = st.form_submit_button("Log in", type="primary", width="stretch")
+            if submitted:
                 client = get_client()
                 try:
-                    data = client.register(r_email.strip(), r_password, tenant.strip(), full_name.strip() or None)
+                    data = client.login(email.strip(), password)
                 except APIError as exc:
                     st.error(str(exc))
                 else:
                     set_session(client, data)
-                    st.success("Account created.")
                     st.rerun()
+            with st.expander("Forgot password?"):
+                with st.form("forgot", border=False):
+                    forgot_email = st.text_input("Account email", key="forgot_email", placeholder="you@company.com")
+                    if st.form_submit_button("Email me a reset link", width="stretch"):
+                        try:
+                            st.success(get_client().forgot_password(forgot_email.strip())["status"])
+                        except APIError as exc:
+                            st.error(str(exc))
+        with register_tab:
+            with st.form("register", border=False):
+                full_name = st.text_input("Full name")
+                r_email = st.text_input("Work email", placeholder="you@company.com")
+                tenant = st.text_input("Organisation / workspace name",
+                                       help="A new isolated workspace is created for you.")
+                r_password = st.text_input("Password", type="password",
+                                           help="At least 8 characters with upper- and lower-case letters and a digit.")
+                r_confirm = st.text_input("Confirm password", type="password")
+                r_submitted = st.form_submit_button("Create account", type="primary", width="stretch")
+            if r_submitted:
+                if r_password != r_confirm:
+                    st.error("Passwords do not match.")
+                else:
+                    client = get_client()
+                    try:
+                        data = client.register(r_email.strip(), r_password, tenant.strip(), full_name.strip() or None)
+                    except APIError as exc:
+                        st.error(str(exc))
+                    else:
+                        set_session(client, data)
+                        st.toast("Account created. Welcome!")
+                        st.rerun()
+
+
+# ------------------------------------------------------------------------ home
+GET_STARTED = [
+    ("documents", "upload_file", "1. Add your documents",
+     "Upload PDF, Word, text or Markdown files. They are parsed, split into chunks and turned into a knowledge graph."),
+    ("chat", "chat", "2. Ask a question",
+     "Get an answer with citations. The agent picks vector, graph or hybrid search and checks its own evidence."),
+    ("graph", "hub", "3. Explore the graph",
+     "See the people, projects and technologies found in your documents, and how they connect."),
+]
+MORE = [
+    ("csv", "table_chart", "Chat with CSV", "Ask analytics questions about a spreadsheet and review the SQL."),
+    ("dashboard", "dashboard", "Dashboard", "Documents, graph size and recent activity at a glance."),
+    ("evaluation", "science", "Evaluation", "Compare vector RAG, GraphRAG and the agent on a question set."),
+    ("settings", "settings", "Settings", "Active models, limits, feature flags, usage and service health."),
+]
+MORE_ADMIN = [
+    ("users", "group", "Users & groups", "Invite people, set roles and access groups, review answer feedback."),
+    ("connectors", "cable", "Connectors", "Keep a Google Drive folder in sync with the knowledge base."),
+]
+AGENT_STEPS = ["Analyze question", "Choose vector, graph or hybrid", "Retrieve evidence", "Grade the evidence",
+               "Rewrite and retry (up to 3 times)", "Write answer with citations", "Verify against sources"]
+
+
+def _link_card(column, key: str, icon_name: str, title: str, body: str, badge: str = "") -> None:
+    page = PAGES.get(key) or ADMIN_PAGES[key]
+    with column, st.container(border=True):
+        st.html(ui.tile_html(icon_name, title, body, badge))
+        st.page_link(page, label="Open", icon=":material/arrow_forward:")
 
 
 def home_view() -> None:
-    sidebar_user_box()
+    client = ui.page_setup("Home", icon_name="home", header=False)
     user = st.session_state.get("user") or {}
-    st.title("🕸️ Agentic GraphRAG")
-    st.write(f"Welcome back, **{user.get('full_name') or user.get('email')}**.")
-    st.markdown(
-        """
-        This assistant answers questions over **your** documents by combining a Neo4j knowledge graph with vector
-        search. A LangGraph agent analyzes each question, chooses **VECTOR**, **GRAPH** or **HYBRID** retrieval,
-        grades the evidence, rewrites the query when needed (max 3 retries), and verifies the grounded answer
-        before returning it with citations.
-        """
-    )
-    cols = st.columns(3)
-    cols[0].page_link(PAGES["documents"], label="Upload documents", icon="📄")
-    cols[1].page_link(PAGES["chat"], label="Ask questions", icon="💬")
-    cols[2].page_link(PAGES["graph"], label="Explore the graph", icon="🕸️")
-    cols = st.columns(3)
-    cols[0].page_link(PAGES["csv"], label="Chat with CSV", icon="📈")
-    cols[1].page_link(PAGES["dashboard"], label="Dashboard", icon="📊")
-    cols[2].page_link(PAGES["evaluation"], label="Evaluation", icon="🧪")
-    cols = st.columns(3)
-    cols[0].page_link(PAGES["settings"], label="Settings", icon="⚙️")
-    if is_admin():
-        cols[1].page_link(ADMIN_PAGES["users"], label="Users & groups", icon="👥")
-        cols[2].page_link(ADMIN_PAGES["connectors"], label="Connectors", icon="🔌")
+    tenant = st.session_state.get("tenant") or {}
+    name = user.get("full_name") or user.get("email") or ""
+    st.title(f"Welcome back, {name.split()[0] if name else 'there'}")
+    st.caption("Ask questions across your documents, backed by a knowledge graph and cited evidence.")
+    ui.chips([
+        ui.chip(tenant.get("name") or "Workspace", "neutral", "domain"),
+        ui.chip("Admin" if is_admin() else "Member", "brand", "shield_person" if is_admin() else "person"),
+    ])
+
+    docs = entities = relationships = conversations = None
+    try:
+        doc_stats = client.document_stats()
+        graph_stats = client.graph_stats()
+        convs = client.conversations()
+        docs, entities, relationships, conversations = (
+            doc_stats["total_documents"], graph_stats["entities"], graph_stats["relationships"], len(convs))
+    except APIError as exc:
+        handle_api_error(exc)
+    if docs is not None:
+        cols = st.columns(4)
+        cols[0].metric("Documents", docs, icon=":material/description:", border=True)
+        cols[1].metric("Graph entities", entities, icon=":material/hub:", border=True)
+        cols[2].metric("Relationships", relationships, icon=":material/share:", border=True)
+        cols[3].metric("Conversations", conversations, icon=":material/forum:", border=True)
+
+    st.subheader("Get started")
+    done = {"documents": bool(docs), "chat": bool(conversations), "graph": bool(entities)}
+    for column, (key, icon_name, title, body) in zip(st.columns(3), GET_STARTED, strict=True):
+        badge = ui.chip("Done", "ok", "check") if done.get(key) else ""
+        _link_card(column, key, icon_name, title, body, badge)
+
+    st.subheader("More tools")
+    more = MORE + (MORE_ADMIN if is_admin() else [])
+    for row in range(0, len(more), 3):
+        batch = more[row:row + 3]
+        for column, (key, icon_name, title, body) in zip(st.columns(3), batch, strict=False):
+            _link_card(column, key, icon_name, title, body)
+
+    st.subheader("How the agent answers")
+    flow = '<span class="ui-flow__arrow" aria-hidden="true">›</span>'.join(
+        ui.chip(label, "brand" if i in (1, 5) else "neutral") for i, label in enumerate(AGENT_STEPS))
+    st.html(f'<div class="ui-flow">{flow}</div>')
+    st.caption("If the evidence is too weak, the agent says it does not have enough information instead of guessing.")
 
 
 PAGES = {
-    "dashboard": st.Page("pages/1_Dashboard.py", title="Dashboard", icon="📊"),
-    "documents": st.Page("pages/2_Documents.py", title="Documents", icon="📄"),
-    "chat": st.Page("pages/3_Chat.py", title="Chat", icon="💬"),
-    "csv": st.Page("pages/7_Chat_with_CSV.py", title="Chat with CSV", icon="📈"),
-    "graph": st.Page("pages/4_Knowledge_Graph.py", title="Knowledge Graph", icon="🕸️"),
-    "evaluation": st.Page("pages/5_Evaluation.py", title="Evaluation", icon="🧪"),
-    "settings": st.Page("pages/6_Settings.py", title="Settings", icon="⚙️"),
+    "dashboard": st.Page("pages/1_Dashboard.py", title="Dashboard", icon=":material/dashboard:"),
+    "documents": st.Page("pages/2_Documents.py", title="Documents", icon=":material/description:"),
+    "chat": st.Page("pages/3_Chat.py", title="Chat", icon=":material/chat:"),
+    "csv": st.Page("pages/7_Chat_with_CSV.py", title="Chat with CSV", icon=":material/table_chart:"),
+    "graph": st.Page("pages/4_Knowledge_Graph.py", title="Knowledge Graph", icon=":material/hub:"),
+    "evaluation": st.Page("pages/5_Evaluation.py", title="Evaluation", icon=":material/science:"),
+    "settings": st.Page("pages/6_Settings.py", title="Settings", icon=":material/settings:"),
 }
 ADMIN_PAGES = {
-    "users": st.Page("pages/8_Users.py", title="Users & groups", icon="👥"),
-    "connectors": st.Page("pages/9_Connectors.py", title="Connectors", icon="🔌"),
+    "users": st.Page("pages/8_Users.py", title="Users & groups", icon=":material/group:"),
+    "connectors": st.Page("pages/9_Connectors.py", title="Connectors", icon=":material/cable:"),
 }
-
-def needs_verification() -> bool:
-    user = st.session_state.get("user") or {}
-    if user.get("email_verified", True):
-        return False
-    try:
-        providers = st.session_state.get("auth_providers") or get_client().auth_providers()
-        st.session_state["auth_providers"] = providers
-    except APIError:
-        return True
-    return bool(providers.get("email_verification_required", True))
 
 
 handle_sso_redirect()
 handle_email_links()
 if st.session_state.get("reset_token"):
-    navigation = st.navigation([st.Page(reset_password_view, title="Reset password", icon="🔑", default=True)])
-elif is_authenticated() and needs_verification():
-    navigation = st.navigation([st.Page(verify_email_view, title="Verify email", icon="✉️", default=True)])
+    navigation = st.navigation([st.Page(reset_password_view, title="Reset password", icon=":material/lock_reset:",
+                                        default=True)])
 elif is_authenticated():
-    home = st.Page(home_view, title="Home", icon="🏠", default=True)
+    home = st.Page(home_view, title="Home", icon=":material/home:", default=True)
     sections: dict[str, list] = {"Workspace": [home, *PAGES.values()]}
     if is_admin():
         sections["Administration"] = list(ADMIN_PAGES.values())
     navigation = st.navigation(sections)
 else:
-    navigation = st.navigation([st.Page(login_view, title="Log in", icon="🔐", default=True)])
+    navigation = st.navigation([st.Page(login_view, title="Log in", icon=":material/login:", default=True)])
 navigation.run()

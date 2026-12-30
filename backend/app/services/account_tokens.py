@@ -1,4 +1,4 @@
-"""Single-use tokens for email verification and password reset (stored hashed in Redis, never logged)."""
+"""Single-use password-reset tokens (stored hashed in Redis, never logged)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from redis.exceptions import RedisError
 from app.core.errors import RedisUnavailable
 from app.db.redis import get_redis
 
-Purpose = Literal["verify", "reset"]
+Purpose = Literal["reset"]
 
 
 def _key(purpose: Purpose, token: str) -> str:

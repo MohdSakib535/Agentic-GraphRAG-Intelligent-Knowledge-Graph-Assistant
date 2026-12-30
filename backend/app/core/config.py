@@ -14,6 +14,7 @@ from typing import Annotated, Literal
 from pydantic import Field, SecretStr, computed_field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1"
 _RATE_RE = re.compile(r"^\s*(\d+)\s*/\s*(second|minute|hour|day)\s*$", re.IGNORECASE)
 _PERIOD_SECONDS = {"second": 1, "minute": 60, "hour": 3600, "day": 86400}
 
@@ -48,7 +49,7 @@ class Settings(BaseSettings):
     llm_provider: Literal["auto", "openai", "bedrock", "heuristic"] = "auto"
     use_bedrock: bool = False
     openai_api_key: SecretStr | None = None
-    openai_base_url: str | None = None
+    openai_base_url: str = OPENAI_DEFAULT_BASE_URL
     llm_model: str = "gpt-4o-mini"
     llm_temperature: float = 0.0
     llm_timeout_seconds: float = 60.0
@@ -127,9 +128,7 @@ class Settings(BaseSettings):
     rate_limit_fail_open: bool = False
 
     # ------------------------------------------------- Accounts & email
-    # Unverified accounts can only read /auth/me, log out and request a new verification email.
-    require_email_verification: bool = True
-    email_verification_ttl_hours: int = 24
+    # Mail is only used to deliver password-reset links; sign-up and login send nothing.
     password_reset_ttl_minutes: int = 30
     # smtp (production) | outbox (writes .eml files to MAIL_OUTBOX_DIR - development) | disabled
     mail_backend: Literal["smtp", "outbox", "disabled"] = "outbox"
@@ -226,6 +225,17 @@ class Settings(BaseSettings):
             return [v.strip() for v in value.split(",") if v.strip()]
         return value
 
+    @field_validator("openai_base_url", mode="before")
+    @classmethod
+    def _blank_url_is_default(cls, value: object) -> object:
+        # docker-compose passes ``OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}``, i.e. an empty string when unset.
+        # The OpenAI SDK treats that as a real (protocol-less) URL - embeddings then fail with "Connection
+        # error" - and passing None is not enough either, because the SDK re-reads the same empty env var.
+        # So a blank value resolves to the public endpoint explicitly.
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return OPENAI_DEFAULT_BASE_URL
+        return value
+
     @field_validator("rate_limit_auth", "rate_limit_chat", "rate_limit_upload", "rate_limit_default")
     @classmethod
     def _validate_rate(cls, value: str) -> str:
@@ -249,8 +259,6 @@ class Settings(BaseSettings):
                 raise ValueError("JWT_SECRET_KEY must be a strong secret (>= 32 chars) in production")
             if "*" in self.cors_origins:
                 raise ValueError("Wildcard CORS origins are not allowed in production")
-            if self.require_email_verification and self.mail_backend != "smtp":
-                raise ValueError("Production requires MAIL_BACKEND=smtp so verification and reset emails are delivered")
         return self
 
     # ------------------------------------------------------------- Computed

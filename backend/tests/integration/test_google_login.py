@@ -84,14 +84,18 @@ def test_google_login_provisioning(client, google) -> None:
 
 
 def test_google_login_links_only_verified_accounts(client, google) -> None:
-    from mail_outbox import confirm_latest_verification
+    from mail_outbox import latest_token
 
     email = f"linked-{uuid.uuid4().hex[:8]}@example.com"
     reg = client.post(f"{API}/auth/register", json={"email": email, "password": "Str0ngPassw0rd", "tenant_name": "Pw"})
     sub = f"g-{uuid.uuid4().hex}"
-    # Unverified (possibly squatted) account: never linked.
+    # Password sign-up proves nothing about the mailbox (it may be squatted): never linked.
     assert _sign_in(client, google, sub=sub, email=email) == {"error": "ACCOUNT_EXISTS_UNVERIFIED"}
-    confirm_latest_verification(client, email)
+    # A password-reset link does prove it; from then on the owner can sign in with Google.
+    assert client.post(f"{API}/auth/password/forgot", json={"email": email}).status_code == 202
+    reset = client.post(f"{API}/auth/password/reset",
+                        json={"token": latest_token(email, "reset_token"), "new_password": "N3wPassw0rdX"})
+    assert reset.status_code == 204, reset.text
     first = _sign_in(client, google, sub=sub, email=email)
     assert first["user"]["id"] == reg.json()["user"]["id"]
     again = _sign_in(client, google, sub=sub, email=email.upper())

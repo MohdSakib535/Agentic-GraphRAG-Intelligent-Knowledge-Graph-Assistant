@@ -1,4 +1,4 @@
-"""Transactional email (verification and password reset).
+"""Transactional email (password-reset links).
 
 Backends: ``smtp`` (production), ``outbox`` (writes RFC 822 ``.eml`` files to MAIL_OUTBOX_DIR for development and
 tests) and ``disabled``. Message bodies contain single-use links, so they are never logged.

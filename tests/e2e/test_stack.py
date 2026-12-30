@@ -1,6 +1,6 @@
 """System test of the running Docker stack (spec section 64 end-to-end flow).
 
-    RATE_LIMIT_AUTH=120/minute docker compose up --build -d   # the suite signs up and verifies many users
+    RATE_LIMIT_AUTH=120/minute docker compose up --build -d   # the suite signs up many users
     pip install pytest httpx && pytest tests/e2e          # STACK_API_URL defaults to http://localhost:8000/api/v1
 
 Uses the real Celery worker, PostgreSQL, Neo4j and Redis. Skipped when the stack is not running.
@@ -10,8 +10,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
-import subprocess
 import time
 import uuid
 from pathlib import Path
@@ -35,30 +33,11 @@ def _stack_up() -> bool:
 pytestmark = pytest.mark.skipif(not _stack_up(), reason=f"stack not reachable at {API}")
 
 
-COMPOSE_FILE = Path(__file__).resolve().parents[2] / "docker-compose.yml"
-_READ_LINK = ("import pathlib,re,sys,email\n"
-              "for p in sorted(pathlib.Path('/data/mail').glob('*.eml'), key=lambda p: p.stat().st_mtime, reverse=True):\n"
-              "    m = email.message_from_bytes(p.read_bytes())\n"
-              "    if m['To'].lower() == sys.argv[1].lower():\n"
-              "        print(m.get_payload(decode=True).decode()); break\n")
-
-
-def verify_email(client: httpx.Client, email: str) -> None:
-    """Follow the verification link from the stack's development mail outbox (MAIL_BACKEND=outbox)."""
-    out = subprocess.run(["docker", "compose", "-f", str(COMPOSE_FILE), "exec", "-T", "backend", "python", "-c",
-                          _READ_LINK, email], capture_output=True, text=True, timeout=60, check=True).stdout
-    token = re.search(r"verify_token=([A-Za-z0-9_\-]+)", out).group(1)  # type: ignore[union-attr]
-    assert client.post(f"{API}/auth/verify-email/confirm", json={"token": token}).status_code == 200
-
-
 def register(client: httpx.Client, tenant: str) -> dict:
     email = f"e2e-{uuid.uuid4().hex[:8]}@example.com"
     r = client.post(f"{API}/auth/register", json={"email": email, "password": PASSWORD, "tenant_name": tenant,
                                                   "full_name": "E2E User"})
     assert r.status_code == 201, r.text
-    if not r.json()["user"]["email_verified"] and client.get(f"{API}/auth/providers").json().get(
-            "email_verification_required"):
-        verify_email(client, email)
     login = client.post(f"{API}/auth/login", json={"email": email, "password": PASSWORD})
     assert login.status_code == 200
     return {"Authorization": f"Bearer {login.json()['access_token']}"}
@@ -192,8 +171,6 @@ def test_document_permissions_and_curation(client, tenant) -> None:
     member_email = f"e2e-member-{uuid.uuid4().hex[:6]}@example.com"
     assert client.post(f"{API}/auth/users", headers=tenant,
                        json={"email": member_email, "password": PASSWORD}).status_code == 201
-    if client.get(f"{API}/auth/providers").json().get("email_verification_required"):
-        verify_email(client, member_email)
     member = client.post(f"{API}/auth/login", json={"email": member_email, "password": PASSWORD}).json()
     member_h = {"Authorization": f"Bearer {member['access_token']}"}
     secret = b"# Board memo\n\nOrion Labs acquires Zephyr Systems. Zephyr Systems uses Kafka."

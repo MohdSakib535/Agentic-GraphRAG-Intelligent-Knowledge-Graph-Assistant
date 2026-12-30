@@ -48,12 +48,12 @@ and abstains with *"I don't have enough information in the uploaded knowledge ba
 cp .env.example .env            # optionally set OPENAI_API_KEY; change the passwords and JWT secret
 docker compose up --build       # backend, celery-worker, celery-beat, frontend, postgres, neo4j, redis
 make seed                       # optional: demo user demo@techcorp.com / DemoPassw0rd + sample documents
-make mail                       # shows the newest verification / password-reset emails (development outbox)
+make mail                       # shows the newest password-reset emails (development outbox)
 ```
 
-New accounts must **confirm their email address** before they can use the workspace. In development, emails are
-written to an outbox instead of being sent: run `make mail` and open the link. In production, set
-`MAIL_BACKEND=smtp` and the `SMTP_*` variables. The server refuses to start in production without them.
+Sign-up and login need no email step: a new account can use the workspace right away. Email is only used for
+"Forgot password" links. In development those emails are written to an outbox instead of being sent: run `make mail`
+and open the link. To deliver them for real, set `MAIL_BACKEND=smtp` and the `SMTP_*` variables.
 
 | Service | URL |
 |---|---|
@@ -143,7 +143,7 @@ flowchart TB
 * Conversation memory ("that project" → *Project Alpha*) persisted with LangGraph's Postgres checkpointer.
 * SSE streaming of agent progress, tokens, citations and verification.
 * Streamlit UI: login/register, dashboard, documents with live pipeline progress, ChatGPT-style chat with agent trace,
-  interactive knowledge graph explorer, evaluation dashboard, settings.
+  interactive knowledge graph explorer, evaluation dashboard, settings. Branded theme with a light / dark / auto switch.
 * Evaluation harness (38 questions, 6 categories) comparing Vector RAG vs GraphRAG vs Agentic GraphRAG, with an
   optional **LLM-as-judge** (correctness + faithfulness) when an LLM is configured.
 
@@ -217,7 +217,9 @@ You get the answer, the SQL (editable and re-runnable), the result table (downlo
 │   ├── app.py                      entry point: login/register, st.navigation
 │   ├── pages/                      1_Dashboard, 2_Documents, 3_Chat, 4_Knowledge_Graph, 5_Evaluation, 6_Settings,
 │   │                               7_Chat_with_CSV, 8_Users (admin), 9_Connectors (admin)
-│   ├── components/                 chat, citations, graph (pyvis), agent_status
+│   ├── components/                 ui (design layer), charts, graph (pyvis), chat, citations, agent_status
+│   ├── assets/                     logo, wordmark, favicon
+│   ├── .streamlit/config.toml      theme (light + dark), upload limit
 │   ├── services/api_client.py      the only way the UI talks to the backend
 │   ├── utils/session.py            session-state auth helpers
 │   ├── requirements.txt
@@ -283,10 +285,9 @@ All configuration is environment-based (`backend/app/core/config.py`); secrets a
 | `RERANKER` | `score` | `none` \| `score` \| `cross_encoder` (optional `sentence-transformers`) |
 | `AGENT_MAX_RETRIES` | `3` | Query-rewrite budget |
 | `CORS_ORIGINS` | `http://localhost:8501` | Comma-separated; wildcards rejected in production |
-| `REQUIRE_EMAIL_VERIFICATION` | `true` | Unverified accounts can only see `/auth/me`, log out and resend the link |
-| `MAIL_BACKEND` / `MAIL_FROM` | `outbox` | `smtp` (required in production) \| `outbox` (`.eml` files, `make mail`) \| `disabled` |
+| `MAIL_BACKEND` / `MAIL_FROM` | `outbox` | Mail only carries password-reset links. `smtp` (delivers them) \| `outbox` (`.eml` files, `make mail`) \| `disabled` |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_STARTTLS` / `SMTP_SSL` | – / `587` | Outgoing mail server |
-| `EMAIL_VERIFICATION_TTL_HOURS` / `PASSWORD_RESET_TTL_MINUTES` | `24` / `30` | Link lifetimes (single use) |
+| `PASSWORD_RESET_TTL_MINUTES` | `30` | Reset-link lifetime (single use) |
 | `RATE_LIMIT_FAIL_OPEN` | `false` | `false` = rate-limited endpoints and quota checks return 503 when Redis is down |
 | `QUOTA_MAX_DOCUMENTS` / `QUOTA_MAX_DATASETS` / `QUOTA_MAX_STORAGE_MB` | `1000` / `100` / `2048` | Per-workspace storage limits (0 = unlimited) |
 | `QUOTA_DAILY_QUESTIONS` / `QUOTA_DAILY_LLM_TOKENS` | `2000` / `2000000` | Per-workspace daily limits (chat + Chat-with-CSV; reset 00:00 UTC) |
@@ -376,7 +377,6 @@ Interactive docs at **`/docs`** (Swagger, with descriptions and examples) and `/
 | POST / GET | `/evaluation/run` · `/evaluation/results` · `/evaluation/dataset` | Benchmark |
 | GET | `/health` · `/health/ready` · `/settings` | Probes · public (non-secret) config |
 | GET / PATCH | `/auth/users` · `/auth/users/{id}` | Admin: list users · change role, groups, active |
-| POST | `/auth/verify-email/send` · `/auth/verify-email/confirm` | Resend / confirm the email-verification link |
 | POST | `/auth/password/forgot` · `/auth/password/reset` | Password recovery by email (single-use link; signs out everywhere) |
 | PUT · GET | `/auth/tenant/sso-domain` · `/auth/tenant/usage` | Admin: claim/release Google Workspace domain · workspace usage & limits |
 | GET | `/auth/providers` · `/auth/google/login` · `/auth/google/callback` · POST `/auth/google/exchange` | Sign in with Google (OIDC + PKCE, single-use code) |
@@ -533,9 +533,9 @@ consistent `APIError`, transparent token refresh, SSE parsing). Tokens live only
 |---|---|
 | Login / Register | Creates a tenant workspace or logs in |
 | Dashboard | Total/processed/processing/failed documents, entities, relationships, chunks, conversations, charts, recent activity |
-| Documents | Multi-file upload, live ingestion pipeline (Parsing → … → Completed), metadata, reprocess, delete |
-| Chat | `st.chat_message`/`st.chat_input`, live agent status (`st.status`), streamed tokens, answer, expandable sources, graph evidence, retrieved chunks, strategy, confidence and an agent trace |
-| Knowledge Graph | Interactive pyvis/vis.js graph (self-contained, sandboxed `data:` iframe), entity search, details, neighbours, relationships, source documents |
+| Documents | Multi-file upload, live ingestion stepper (Parsing → … → Completed), status filter, a clickable table with a detail card (metadata, reprocess, delete, access) |
+| Chat | `st.chat_message`/`st.chat_input`, example questions on an empty chat, live agent status (`st.status`), streamed tokens, answer with numbered source chips, strategy / confidence / latency chips, and one evidence panel (sources, graph facts, retrieved chunks, agent trace) |
+| Knowledge Graph | Interactive pyvis/vis.js graph coloured by entity type with a legend (self-contained, sandboxed `data:` iframe), entity search, focus and depth controls, details, neighbours, relationships, source documents |
 | Evaluation | Run benchmarks; accuracy, faithfulness, context relevance, recall, latency, tokens; per-system and per-category charts |
 | Chat with CSV | Upload CSVs, column profile + preview, ask questions, see answer, chart, table and the SQL; edit & re-run SQL |
 | Settings | Effective non-secret configuration, feature flags and service health |
@@ -545,6 +545,17 @@ consistent `APIError`, transparent token refresh, SSE parsing). Tokens live only
 The login page shows **Sign in with Google** when it is configured. The Chat page adds 👍/👎 per answer and
 Markdown/PDF export. Documents accept access groups on upload (admins can change them later). The Knowledge Graph page
 has a **Curate** panel for admins.
+
+**Look and feel.** The theme lives in `frontend/.streamlit/config.toml`, in a light and a dark variant. An
+**Auto / Light / Dark** switch (sidebar, or the top-right corner of the sign-in page) lets each person choose; *Auto*
+follows the device and the choice is remembered in a browser cookie (`ui_theme`). It flips the whole UI at once
+without a reload. That relies on Streamlit 1.64 internals (keep the version pinned) and on inline scripts being allowed
+by any proxy in front of the app; *Auto* overrides nothing, so it is always safe.
+`components/ui.py` is the shared design layer (page setup, chips, empty states, KPI tiles, the ingestion stepper,
+usage meters) and `components/charts.py` draws the charts with one fixed colour per system. Status is never shown by
+colour alone (always an icon and a word), and destructive actions (delete document, dataset, chat or connector) ask in
+a modal that names the item. After changing anything in `frontend/components/`, restart the Streamlit server; page
+files reload on their own.
 
 ## Evaluation
 
@@ -649,15 +660,16 @@ against the Docker stack.
   2-minute code instead); optional domain allow-list.
 * **Graph curation**: admin-only, schema-validated, one transaction per edit, audited.
 * **Account security**:
-  * Email ownership is verified before a workspace can be used.
+  * Sign-up and login have no email step: nothing is sent when an account is created. Signing up does not prove the
+    mailbox, so the address stays unverified until a password reset or a Google sign-in proves it.
   * "Forgot password" sends a single-use, 30-minute link and gives the same response whether or not the account
     exists.
   * A password reset signs the account out everywhere. Every access and refresh token issued before it is
     rejected.
-  * Verification and reset tokens are stored only as hashes in Redis.
-* **No pre-account hijacking**: Google sign-in links only to an account whose email is already verified. Someone
-  who registers (or, as another workspace's admin, creates) an account with your address can't capture your Google
-  identity.
+  * Reset tokens are stored only as hashes in Redis.
+* **No pre-account hijacking**: Google sign-in links only to an account whose email ownership is already proven (by a
+  password-reset link or an earlier Google sign-in). Someone who registers (or, as another workspace's admin, creates)
+  an account with your address can't capture your Google identity.
 * **Workspace domains** are never claimed automatically. An admin claims one explicitly, and only after signing in
   with a Google Workspace account of that domain. Public mail domains are refused, a domain belongs to one workspace,
   and people joining through it become members.
@@ -717,8 +729,9 @@ The design targets 10k+ users, millions of chunks and high chat concurrency:
   citations reference sections.
 * Uploads are stored on a shared volume; multi-node deployments should use object storage.
 * Neo4j Community has no role-based access control or multi-database; tenant isolation is enforced in the application.
-* An unverified self-registration can block Google sign-in for its address until the real owner uses "Forgot
-  password" (which proves the mailbox and takes the account over). The squatter can't hijack the account.
+* Password sign-up does not verify the email address, so anyone can register an address they don't own. Such an
+  account blocks Google sign-in for that address until the real owner uses "Forgot password" (which proves the
+  mailbox and takes the account over). The squatter can't hijack the account.
 * The access-token denylist fails open if Redis is unavailable (bounded by the 30-minute access-token lifetime);
   refresh tokens are always checked in PostgreSQL.
 
