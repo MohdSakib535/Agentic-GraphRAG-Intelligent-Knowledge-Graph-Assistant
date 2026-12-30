@@ -133,6 +133,48 @@ def google_button() -> None:
         st.caption("or use your email and password")
 
 
+def demo_box() -> None:
+    """'Try the demo': one click creates the demo user + sample documents and shows the credentials.
+
+    The backend serves this only outside production (404 otherwise), so nothing is shown there.
+    """
+    client = get_client()
+    try:
+        demo = client.demo_status()
+    except APIError:
+        return
+    st.divider()
+    st.markdown("**Try the demo**")
+    if not demo.get("ready") or not demo.get("documents", {}).get("total"):
+        st.caption("Creates a demo account with sample documents (team directory, projects, architecture) "
+                   "so you can try chat and the graph right away.")
+        if st.button("Create demo workspace", icon=":material/rocket_launch:", width="stretch"):
+            with st.spinner("Creating the demo workspace..."):
+                try:
+                    client.demo_setup()
+                except APIError as exc:
+                    st.error(str(exc))
+                    return
+            st.rerun()
+        return
+    docs = demo["documents"]
+    st.caption("Demo workspace is ready. Use these credentials:")
+    st.code(f"Email:    {demo['email']}\nPassword: {demo['password']}", language=None)
+    pending = docs["total"] - docs["completed"] - docs["failed"]
+    if pending:
+        st.caption(f"{docs['completed']} of {docs['total']} sample documents processed. "
+                   "The rest keep processing in the background; you can log in now.")
+    else:
+        st.caption(f"{docs['completed']} of {docs['total']} sample documents processed.")
+    if st.button("Log in as demo user", type="primary", icon=":material/login:", width="stretch"):
+        try:
+            set_session(client, client.login(demo["email"], demo["password"]))
+        except APIError as exc:
+            st.error(f"{exc}. If the demo password was changed, reset it with 'Forgot password?'.")
+        else:
+            st.rerun()
+
+
 def login_view() -> None:
     auth_page_setup("Log in")
     left, right = st.columns([1.1, 1], gap="large", vertical_alignment="center")
@@ -192,6 +234,7 @@ def login_view() -> None:
                         set_session(client, data)
                         st.toast("Account created. Welcome!")
                         st.rerun()
+        demo_box()
 
 
 # ------------------------------------------------------------------------ home

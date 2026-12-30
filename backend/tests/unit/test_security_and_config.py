@@ -81,3 +81,19 @@ def test_log_redaction() -> None:
 def test_cors_origins_parse_from_comma_separated_env(monkeypatch) -> None:
     monkeypatch.setenv("CORS_ORIGINS", "http://localhost:8501, https://app.example.com")
     assert Settings().cors_origins == ["http://localhost:8501", "https://app.example.com"]
+
+
+def test_demo_setup_is_never_available_in_production() -> None:
+    assert Settings(_env_file=None).demo_setup_available
+    assert not Settings(_env_file=None, demo_setup_enabled=False).demo_setup_available
+    prod = Settings(_env_file=None, environment="production", jwt_secret_key="x" * 40, cors_origins=["https://a.example"])
+    assert not prod.demo_setup_available
+
+
+@pytest.mark.parametrize(("raw", "expected"), [("0.0", 0.0), ("0.7", 0.7), ("default", None), ("", None), ("None", None)])
+def test_llm_temperature_can_be_left_to_the_model(raw: str, expected: float | None) -> None:
+    from app.llm.client import build_chat_model
+
+    settings = Settings(_env_file=None, llm_temperature=raw, openai_api_key="sk-test", llm_provider="openai")
+    assert settings.llm_temperature == expected
+    assert build_chat_model(settings).temperature == expected

@@ -48,6 +48,7 @@ and abstains with *"I don't have enough information in the uploaded knowledge ba
 cp .env.example .env            # optionally set OPENAI_API_KEY; change the passwords and JWT secret
 docker compose up --build       # backend, celery-worker, celery-beat, frontend, postgres, neo4j, redis
 make seed                       # optional: demo user demo@techcorp.com / DemoPassw0rd + sample documents
+                                # (or click "Create demo workspace" on the login page; development only)
 make mail                       # shows the newest password-reset emails (development outbox)
 ```
 

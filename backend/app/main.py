@@ -15,7 +15,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
 
-from app.api import auth, chat, connectors, datasets, documents, evaluation, graph_admin, health, search
+from app.api import auth, chat, connectors, datasets, demo, documents, evaluation, graph_admin, health, search
 from app.core.config import Settings, get_settings
 from app.core.container import build_container, open_postgres_checkpointer
 from app.core.errors import AppError, RateLimitExceeded, error_payload
@@ -134,6 +134,7 @@ TAGS = [
     {"name": "Connectors", "description": "Sync external sources (Google Drive) into the knowledge base (admin)."},
     {"name": "Evaluation", "description": "Benchmark Vector RAG vs GraphRAG vs Agentic GraphRAG."},
     {"name": "Health", "description": "Probes and public configuration."},
+    {"name": "Demo", "description": "One-click demo workspace for the login page (development only)."},
 ]
 
 
@@ -168,7 +169,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_exception_handlers(app)
     instrument_app(app, settings)
     for router in (health.router, auth.router, documents.router, chat.router, search.router, datasets.router,
-                   graph_admin.router, connectors.router, evaluation.router):
+                   graph_admin.router, connectors.router, evaluation.router, demo.router):
         app.include_router(router, prefix=settings.api_prefix)
     app.include_router(health.metrics_router)
     return app

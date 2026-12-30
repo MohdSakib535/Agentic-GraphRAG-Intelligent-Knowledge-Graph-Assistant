@@ -51,7 +51,9 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr | None = None
     openai_base_url: str = OPENAI_DEFAULT_BASE_URL
     llm_model: str = "gpt-4o-mini"
-    llm_temperature: float = 0.0
+    # None (LLM_TEMPERATURE=default, or blank) = don't send it: newer models such as gpt-5.x / gpt-6.x
+    # accept only their default temperature and reject 0.0.
+    llm_temperature: float | None = 0.0
     llm_timeout_seconds: float = 60.0
     llm_max_retries: int = 2
     llm_max_concurrency: int = 4
@@ -108,6 +110,8 @@ class Settings(BaseSettings):
 
     # ------------------------------------------------------------------ JWT
     jwt_secret_key: SecretStr = SecretStr("change-me-in-production-please-32+chars")
+    # Login-page "Try the demo" button (creates demo@techcorp.com + sample documents). Never on in production.
+    demo_setup_enabled: bool = True
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 30
     jwt_refresh_token_expire_days: int = 7
@@ -236,6 +240,13 @@ class Settings(BaseSettings):
             return OPENAI_DEFAULT_BASE_URL
         return value
 
+    @field_validator("llm_temperature", mode="before")
+    @classmethod
+    def _default_temperature(cls, value: object) -> object:
+        if value is None or (isinstance(value, str) and value.strip().lower() in ("", "default", "none")):
+            return None
+        return value
+
     @field_validator("rate_limit_auth", "rate_limit_chat", "rate_limit_upload", "rate_limit_default")
     @classmethod
     def _validate_rate(cls, value: str) -> str:
@@ -280,6 +291,10 @@ class Settings(BaseSettings):
     @property
     def has_openai_key(self) -> bool:
         return bool(self.openai_api_key and self.openai_api_key.get_secret_value())
+
+    @property
+    def demo_setup_available(self) -> bool:
+        return self.demo_setup_enabled and self.environment != "production"
 
     @property
     def resolved_llm_provider(self) -> Literal["openai", "bedrock", "heuristic"]:

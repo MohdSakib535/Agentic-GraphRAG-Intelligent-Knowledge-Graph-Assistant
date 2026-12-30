@@ -115,6 +115,13 @@ class APIClient:
     def auth_providers(self) -> dict[str, bool]:
         return self._request("GET", "/auth/providers", retry=False)
 
+    def demo_status(self) -> dict[str, Any]:
+        """Demo workspace state; raises APIError 404 when the backend has the demo turned off."""
+        return self._request("GET", "/demo", retry=False)
+
+    def demo_setup(self) -> dict[str, Any]:
+        return self._request("POST", "/demo/setup", retry=False)
+
     def google_exchange(self, code: str) -> dict[str, Any]:
         data = self._request("POST", "/auth/google/exchange", retry=False, json={"code": code})
         self.tokens = Tokens(data["access_token"], data["refresh_token"])
