@@ -36,7 +36,7 @@ def test_access_and_refresh_tokens_roundtrip() -> None:
 def test_tampered_and_expired_tokens_are_rejected() -> None:
     token, _ = create_token(user_id=UID, tenant_id=TID, role="member", token_type="access", settings=SETTINGS)
     with pytest.raises(AuthenticationError):
-        decode_token(token[:-2] + ("A" if token[-1] != "A" else "B") + token[-1], "access", SETTINGS)
+        decode_token(token[:-2] + ("A" if token[-2] != "A" else "B") + token[-1], "access", SETTINGS)
     other = Settings(environment="test", jwt_secret_key="another-secret-key-with-enough-length-9876")
     with pytest.raises(AuthenticationError):
         decode_token(token, "access", other)

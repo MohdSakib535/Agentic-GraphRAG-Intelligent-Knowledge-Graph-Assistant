@@ -24,11 +24,12 @@ def google():
     from app.core.config import get_settings
 
     settings = get_settings()
-    previous = settings.google_drive_api_url
+    previous = settings.google_drive_api_url, settings.google_token_url
     with FakeGoogle() as fake:
         settings.google_drive_api_url = f"{fake.base}/drive/v3"
+        settings.google_token_url = f"{fake.base}/token"
         yield fake
-    settings.google_drive_api_url = previous
+    settings.google_drive_api_url, settings.google_token_url = previous
 
 
 def _admin(client) -> dict:

@@ -16,7 +16,7 @@ class DecryptionError(AppError):
 
 
 def _fernet(settings: Settings) -> Fernet:
-    if settings.encryption_key is not None:
+    if settings.encryption_key is not None and settings.encryption_key.get_secret_value():  # compose passes "" when unset
         key = settings.encryption_key.get_secret_value().encode()
     else:
         # Derive a stable key from the JWT secret (domain-separated) when no dedicated key is configured.

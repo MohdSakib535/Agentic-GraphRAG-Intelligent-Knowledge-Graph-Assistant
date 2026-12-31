@@ -50,7 +50,7 @@ class FakeGoogle:
     def service_account_json(self) -> str:
         return json.dumps({"type": "service_account", "client_email": "rag-sync@test.iam.gserviceaccount.com",
                            "private_key": self.sa_private_key, "private_key_id": "k1",
-                           "token_uri": f"{self.base}/token"})
+                           "token_uri": "https://oauth2.googleapis.com/token"})  # as in a real key; the app ignores it
 
     def add(self, file_id: str, name: str, mime: str, parent: str, content: bytes = b"", modified: str | None = None) -> None:
         self.files[file_id] = {"id": file_id, "name": name, "mimeType": mime, "parent": parent, "content": content,

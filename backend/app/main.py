@@ -154,6 +154,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_tags=TAGS,
         docs_url="/docs",
         redoc_url="/redoc",
+        # setup_tracing() owns the exporter. By default FastAPI adds its own as soon as OTEL_EXPORTER_OTLP_ENDPOINT is set
+        # (docker-compose always sets it): every span would be sent twice, and data would leave with OTEL_ENABLED=false.
+        telemetry={"auto_configure": False},
     )
     app.state.settings = settings
     app.add_middleware(RequestContextMiddleware)

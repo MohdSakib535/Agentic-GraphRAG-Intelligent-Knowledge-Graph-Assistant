@@ -74,7 +74,9 @@ class GoogleDriveClient:
         self.settings = settings
         self.sa = service_account
         self.api = settings.google_drive_api_url.rstrip("/")
-        self.token_url = service_account.get("token_uri") or settings.google_token_url
+        # The key file is uploaded by a workspace admin, so its ``token_uri`` must never decide where this server sends
+        # requests (it could point at an internal address). Only the configured Google address is used.
+        self.token_url = settings.google_token_url
         self.max_bytes = max_bytes or settings.max_upload_bytes
         self._http = httpx.Client(timeout=60, transport=transport)
         self._token: tuple[str, float] | None = None

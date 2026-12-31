@@ -983,9 +983,9 @@ pytest tests/e2e                           # (repo root) system tests against th
 
 | Suite | Count | Covers |
 |---|---|---|
-| `backend/tests/unit` | 138 | JWT/argon2/config/redaction, parsing (all 4 formats), upload validation, chunking, entity & relationship extraction, LLM-output validation, entity resolution, Cypher validation (25 attack queries), routing, coreference, grading, verification, RRF/reranking, tenant cache, rate limiter, vector/graph/hybrid retrieval, **agent tests** (VECTOR, GRAPH, HYBRID, multi-hop, unanswerable, query requiring rewrite, retry bound, memory, streaming events, tenant isolation), OpenAI-compatible path |
+| `backend/tests/unit` | 159 | JWT/argon2/config/redaction, parsing (all 4 formats), upload validation, chunking, entity & relationship extraction, LLM-output validation, entity resolution, Cypher validation (25 attack queries), routing, coreference, grading, verification, RRF/reranking, tenant cache, rate limiter, vector/graph/hybrid retrieval, **agent tests** (VECTOR, GRAPH, HYBRID, multi-hop, unanswerable, query requiring rewrite, retry bound, memory, streaming events, tenant isolation), OpenAI-compatible path |
 | `backend/tests/evaluation` | 3 | Dataset coverage, scoring rules, benchmark thresholds (agent ≥ baselines, 100% abstention on unanswerables) |
-| `backend/tests/integration` | 30 | Real PostgreSQL/Neo4j/Redis: auth flow incl. refresh-token reuse detection and logout revocation, error envelope & headers, ingestion stages, graph API, search strategies, chat, memory, SSE, tenant isolation, graph pruning on delete, evaluation run, rate limiting (429 + Retry-After), repository isolation, read-only Text2Cypher |
+| `backend/tests/integration` | 37 | Real PostgreSQL/Neo4j/Redis: auth flow incl. refresh-token reuse detection and logout revocation, error envelope & headers, ingestion stages, graph API, search strategies, chat, memory, SSE, tenant isolation, graph pruning on delete, evaluation run, rate limiting (429 + Retry-After), repository isolation, read-only Text2Cypher |
 | `tests/e2e` | 10 | The §64 flow against `docker compose`: real Celery ingestion of PDF/DOCX/MD/TXT, chunks/entities/relationships/embeddings, VECTOR/GRAPH/HYBRID answers with citations, abstention, memory, SSE, tenant isolation, frontend health, worker-executed evaluation |
 
 Unit/agent tests run the **real** ingestion pipeline, retrievers and LangGraph agent over an in-memory implementation of
@@ -998,7 +998,7 @@ server (`tests/openai_stub.py`).
 graph curation (incl. survival across re-ingestion), the Google Drive connector and Google sign-in (against local fake
 Google servers that verify the RS256 assertion, PKCE and ID-token checks), agent tracing, and `/metrics`.
 
-Latest run: **171 passed** (unit + evaluation + integration against PostgreSQL/Neo4j/Redis), **10 passed** end-to-end
+Latest run: **199 passed** (unit + evaluation + integration against PostgreSQL/Neo4j/Redis), **10 passed** end-to-end
 against the Docker stack.
 
 ## Security
@@ -1033,7 +1033,8 @@ against the Docker stack.
   `data` with no table functions or blocked functions. It runs in a sandbox (no external access, locked config,
   timeout, row cap).
 * **Connectors**: service-account keys are Fernet-encrypted at rest, never returned by the API or logged; folder
-  access is verified before saving.
+  access is verified before saving. The token address inside an uploaded key is ignored, so a key cannot make the server
+  send requests anywhere but to the configured Google addresses.
 * **Google sign-in**: state, nonce and PKCE stored server-side (single use, 10 min); ID token signature checked against
   Google's JWKS with audience, issuer, expiry, nonce and `email_verified`; tokens never travel in URLs (single-use
   2-minute code instead); optional domain allow-list.
@@ -1113,9 +1114,8 @@ The design targets 10k+ users, millions of chunks and high chat concurrency:
   mailbox and takes the account over). The squatter can't hijack the account.
 * The access-token denylist fails open if Redis is unavailable (bounded by the 30-minute access-token lifetime);
   refresh tokens are always checked in PostgreSQL.
-* **Tracing** (`OTEL_ENABLED=true`): every API span is stored twice, because the pinned FastAPI version adds its own
-  exporter next to the one of the app. The Jaeger picture in the tour was taken with only one of them active. Database
-  queries are not traced: the OpenTelemetry package for SQLAlchemy does not support the pinned SQLAlchemy 2.1 yet.
+* Database queries are not part of the traces: the OpenTelemetry package for SQLAlchemy does not support the pinned
+  SQLAlchemy 2.1 yet.
 
 ## Future improvements
 
