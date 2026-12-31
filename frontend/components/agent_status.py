@@ -35,7 +35,8 @@ def _detail_html(step: dict[str, Any]) -> str:
     if name == "answer_cache":
         return "Same question answered before, so the stored answer was reused" if d.get("hit") else "No stored answer"
     if name == "analyze_query":
-        return (f"Strategy <b>{esc(d.get('strategy'))}</b> · intent <code>{esc(d.get('intent'))}</code> · "
+        understood = f"Understood as <i>{esc(d['understood_as'])}</i><br>" if d.get("understood_as") else ""
+        return (f"{understood}Strategy <b>{esc(d.get('strategy'))}</b> · intent <code>{esc(d.get('intent'))}</code> · "
                 f"entities {esc(_names(d.get('entities')))}")
     if name and name.endswith("_search"):
         extra = f" · candidates {esc(_names(d.get('candidates')))}" if d.get("candidates") else ""

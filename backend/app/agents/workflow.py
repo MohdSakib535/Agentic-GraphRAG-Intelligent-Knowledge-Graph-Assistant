@@ -70,7 +70,9 @@ def make_finalize(deps: AgentDeps) -> Any:
     async def finalize(state: dict[str, Any], config: RunnableConfig) -> dict[str, Any]:
         started = time.perf_counter()
         history = list(state.get("history") or [])
-        history.append({"role": "user", "content": state["question"][:1000]})
+        # The understood question is kept too: "Hindi mein batao" asks it once more in another language.
+        history.append({"role": "user", "content": state["question"][:1000],
+                        "standalone": (state.get("standalone_question") or "")[:1000]})
         history.append({"role": "assistant", "content": (state.get("answer") or "")[:600]})
         # Conversation memory: recent turns + entities in focus (for "that project", "he"...).
         focus: list[dict[str, str]] = []
@@ -108,7 +110,7 @@ def scoped(node: Any) -> Any:
     """Run a node under the caller's document access scope, taken from the server-set runnable config."""
 
     async def run(state: dict[str, Any], config: RunnableConfig) -> dict[str, Any]:
-        scope = AccessScope.from_config((config.get("configurable") or {}).get("denied_document_ids"))
+        scope = AccessScope.from_config(config.get("configurable"))
         with use_scope(scope), span(f"agent.{name}", **{"agent.node": name}):
             return await node(state, config)
 
@@ -149,10 +151,12 @@ def thread_id(tenant_id: str, conversation_id: str) -> str:
     return f"{tenant_id}:{conversation_id}"
 
 
-def initial_turn_state(question: str, tenant_id: str, conversation_id: str, request_id: str) -> dict[str, Any]:
+def initial_turn_state(question: str, tenant_id: str, conversation_id: str, request_id: str,
+                       language: str = "en") -> dict[str, Any]:
     """Per-turn input. Memory fields (history, focus_entities) are restored by the checkpointer."""
     return {
         "question": question,
+        "language": language,
         "tenant_id": tenant_id,
         "conversation_id": conversation_id,
         "request_id": request_id,
@@ -163,6 +167,7 @@ def initial_turn_state(question: str, tenant_id: str, conversation_id: str, requ
         "regeneration_count": 0,
         "verification": {},
         "answer": "",
+        "checked_answer": "",
         "sources": [],
         "confidence": 0.0,
         "context_sufficient": False,

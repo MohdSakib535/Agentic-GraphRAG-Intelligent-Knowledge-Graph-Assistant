@@ -133,11 +133,15 @@ class FileStorage:
         os.replace(tmp, path)
         return str(path)
 
-    def load(self, storage_path: str) -> bytes:
+    def locate(self, storage_path: str) -> Path:
+        """Absolute path of a stored file; anything outside the upload directory is refused."""
         path = Path(storage_path).resolve()
         if self.root.resolve() not in path.parents:
             raise InvalidFileError("Stored file path is outside the upload directory")
-        return path.read_bytes()
+        return path
+
+    def load(self, storage_path: str) -> bytes:
+        return self.locate(storage_path).read_bytes()
 
     def delete(self, storage_path: str) -> None:
         path = Path(storage_path).resolve()

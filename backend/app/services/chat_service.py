@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import asdict
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.workflow import RECURSION_LIMIT, initial_turn_state, thread_id
-from app.core.access import AccessScope
+from app.core.access import AccessScope, ChosenDocument
 from app.core.container import Container
 from app.core.errors import NotFoundError
 from app.core.logging import get_logger, request_id_ctx
@@ -23,6 +24,7 @@ from app.models.conversation import Conversation
 from app.models.message import Message
 from app.retrieval.retriever import RETRIEVAL_VERSION
 from app.services import quotas
+from app.utils.language import Language, answer_language, detect_language
 from app.utils.text import truncate
 
 logger = get_logger(__name__)
@@ -79,15 +81,20 @@ class ChatService:
             logger.warning("checkpoint_delete_failed")
 
     # ----------------------------------------------------------------- run
-    async def stream_turn(self, tenant_id: uuid.UUID, user_id: uuid.UUID, conversation: Conversation,
-                          message: str, scope: AccessScope) -> AsyncIterator[dict[str, Any]]:
-        """Run the agent (or serve a cached answer), yielding SSE-style events; the final event is ``completed``."""
+    async def stream_turn(self, tenant_id: uuid.UUID, user_id: uuid.UUID, conversation: Conversation, message: str,
+                          scope: AccessScope, *, language: str = "auto",
+                          documents: Sequence[ChosenDocument] = ()) -> AsyncIterator[dict[str, Any]]:
+        """Run the agent (or serve a cached answer), yielding SSE-style events; the final event is ``completed``.
+
+        ``scope`` is already narrowed to ``documents``; the list is only kept with the answer, to show it again later.
+        """
         started = time.perf_counter()
         usage = start_usage_tracking()
         request_id = request_id_ctx.get() or uuid.uuid4().hex
         tid = str(tenant_id)
         first_turn = not (await self.db.execute(
             select(Message.id).where(Message.conversation_id == conversation.id).limit(1))).first()
+        reply_in = await self._reply_language(language, message, None if first_turn else conversation.id)
         user_msg = Message(tenant_id=tenant_id, conversation_id=conversation.id, role="user", content=message)
         self.db.add(user_msg)
         await self.db.commit()
@@ -95,13 +102,13 @@ class ChatService:
         config = {
             "configurable": {"thread_id": thread_id(tid, str(conversation.id)), "tenant_id": tid,
                              "user_id": str(user_id), "request_id": request_id,
-                             "denied_document_ids": scope.to_config()},
+                             **scope.to_config()},
             "recursion_limit": RECURSION_LIMIT,
         }
         state: dict[str, Any] = {}
         captured: dict[str, Any] = {}
         memory: dict[str, Any] = {}
-        digest = self._answer_cache_digest(message, scope) if first_turn else None
+        digest = self._answer_cache_digest(message, scope, reply_in) if first_turn else None
         cached = await self.container.cache.get(tid, "answer", digest) if digest and self.container.cache else None
         if digest:
             record_cache("answer", hit=bool(cached))
@@ -120,7 +127,7 @@ class ChatService:
                                    "latency_ms": latency_ms}]}
         else:
             async for mode, chunk in self.container.agent.astream(
-                initial_turn_state(message, tid, str(conversation.id), request_id),
+                initial_turn_state(message, tid, str(conversation.id), request_id, reply_in),
                 config=config,
                 stream_mode=["updates", "custom"],
                 durability="exit",
@@ -145,6 +152,8 @@ class ChatService:
                     tid, "answer", digest, {"response": response, "memory": memory},
                     self.container.settings.answer_cache_ttl_seconds)
 
+        response["language"] = reply_in
+        response["documents"] = [asdict(d) for d in documents]
         assistant = Message(
             tenant_id=tenant_id, conversation_id=conversation.id, role="assistant", content=response["answer"],
             retrieval_strategy=response["retrieval_strategy"], confidence=response["confidence"], latency_ms=latency_ms,
@@ -154,7 +163,9 @@ class ChatService:
                    "retrieved_chunks": [{k: v for k, v in c.items() if k != "text"} | {"text": truncate(c.get("text", ""), 400)}
                                         for c in response["retrieved_chunks"][:10]],
                    "intent": response["intent"], "entities": response["entities"], "cached": bool(cached),
-                   "rewritten_query": response["rewritten_query"], "token_usage": response["token_usage"]},
+                   "rewritten_query": response["rewritten_query"], "understood_as": response["understood_as"],
+                   "token_usage": response["token_usage"],
+                   "language": reply_in, "documents": response["documents"]},
         )
         self.db.add(assistant)
         conversation.updated_at = utcnow()
@@ -172,23 +183,35 @@ class ChatService:
                 "retrieval_latency": state.get("retrieval_latency_ms", 0), "llm_latency": usage.as_dict()["llm_latency_ms"],
                 "total_latency": latency_ms, "token_usage": usage.total_tokens, "retry_count": response["retry_count"],
                 "confidence": response["confidence"], "answer_cache_hit": bool(cached),
+                "language": reply_in, "chosen_documents": len(documents),
             },
         )
         await quotas.add_tokens(tid, usage.total_tokens)
         yield {"event": "completed", "data": response}
 
-    def _answer_cache_digest(self, message: str, scope: AccessScope) -> str | None:
+    async def _reply_language(self, requested: str, message: str, conversation_id: uuid.UUID | None) -> Language:
+        previous = None
+        if conversation_id is not None and requested == "auto" and detect_language(message) is None:  # e.g. "Kafka?"
+            trace = (await self.db.execute(
+                select(Message.trace).where(Message.conversation_id == conversation_id, Message.role == "assistant")
+                .order_by(Message.created_at.desc()).limit(1))).scalar_one_or_none()
+            previous = (trace or {}).get("language")
+        return answer_language(requested, message, previous)
+
+    def _answer_cache_digest(self, message: str, scope: AccessScope, language: str) -> str | None:
         settings = self.container.settings
         if not settings.answer_cache_enabled or self.container.cache is None:
             return None
         normalized = " ".join(message.lower().split()).rstrip(" ?.!")
         model = f"{settings.resolved_llm_provider}:{settings.active_llm_model}"  # never share answers across providers
-        return query_hash("answer-v1", RETRIEVAL_VERSION, scope.fingerprint, model, normalized)
+        return query_hash("answer-v2", RETRIEVAL_VERSION, scope.fingerprint, model, language, normalized)
 
-    async def run_turn(self, tenant_id: uuid.UUID, user_id: uuid.UUID, conversation: Conversation,
-                       message: str, scope: AccessScope) -> dict[str, Any]:
+    async def run_turn(self, tenant_id: uuid.UUID, user_id: uuid.UUID, conversation: Conversation, message: str,
+                       scope: AccessScope, *, language: str = "auto",
+                       documents: Sequence[ChosenDocument] = ()) -> dict[str, Any]:
         final: dict[str, Any] = {}
-        async for event in self.stream_turn(tenant_id, user_id, conversation, message, scope):
+        async for event in self.stream_turn(tenant_id, user_id, conversation, message, scope, language=language,
+                                            documents=documents):
             if event.get("event") == "completed":
                 final = event["data"]
         return final
@@ -199,6 +222,7 @@ class ChatService:
         strategies = state.get("attempted_strategies") or []
         return {
             "answer": state.get("answer") or "",
+            "understood_as": state.get("standalone_question") or None,
             "sources": state.get("sources") or [],
             "retrieval_strategy": state.get("retrieval_strategy") if not strategies else strategies[0],
             "final_strategy": strategies[-1] if strategies else state.get("retrieval_strategy"),

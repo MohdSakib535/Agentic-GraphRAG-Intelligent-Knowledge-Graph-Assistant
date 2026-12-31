@@ -5,10 +5,15 @@ from __future__ import annotations
 from typing import Any
 
 from app.core.container import Container
-from app.core.errors import NotFoundError
+from app.core.errors import NotFoundError, ValidationFailed
+from app.graph.schema import RelationType
 from app.schemas.search import (
+    ConnectionOut,
+    ConnectionPath,
+    ConnectionStep,
     EntityDetail,
     EntityOut,
+    FactSource,
     GraphFact,
     GraphStats,
     SearchRequest,
@@ -24,6 +29,17 @@ def _fact(row: dict[str, Any]) -> GraphFact:
         target_type=row["target_type"], evidence=row.get("evidence"), chunk_ids=list(row.get("chunk_ids") or []),
         document_ids=list(row.get("document_ids") or []), manual=bool(row.get("manual")),
     )
+
+
+def _step(row: dict[str, Any], passages: dict[str, dict[str, Any]]) -> ConnectionStep:
+    """A fact of a connection with the passage that states it; of several passages, the one its evidence is from."""
+    evidence = " ".join((row.get("evidence") or "").split())
+    found = [passages[c] for c in row.get("chunk_ids") or [] if c in passages]
+    found.sort(key=lambda p: evidence not in " ".join(p["text"].split()))
+    return ConnectionStep(**_fact(row).model_dump(), stated_in=FactSource(**found[0]) if found else None)
+
+
+MAX_CONNECTIONS = 10
 
 
 class SearchService:
@@ -52,10 +68,32 @@ class SearchService:
         rows = await self.reader.search_entities(tenant_id, q, types, limit, offset)
         return [EntityOut(**r) for r in rows]
 
-    async def entity_detail(self, tenant_id: str, entity_id: str) -> EntityDetail:
+    async def _entity(self, tenant_id: str, entity_id: str) -> dict[str, Any]:
         row = await self.reader.entity(tenant_id, entity_id)
         if row is None:
             raise NotFoundError("Entity not found", code="ENTITY_NOT_FOUND")
+        return row
+
+    async def connection(self, tenant_id: str, source_id: str, target_id: str, max_hops: int) -> ConnectionOut:
+        """How two entities are connected: the shortest chains of facts between them."""
+        if source_id == target_id:
+            raise ValidationFailed("Choose two different entities", code="SAME_ENTITY")
+        source = EntityOut(**await self._entity(tenant_id, source_id))
+        target = EntityOut(**await self._entity(tenant_id, target_id))
+        rows = await self.reader.connections(tenant_id, source_id, target_id, max_hops)
+        # All are equally short. Chains of exact facts come before vague ones ("is related to").
+        rows.sort(key=lambda r: (sum(s["relationship"] == RelationType.RELATED_TO for s in r["steps"]),
+                                 sum(not s.get("evidence") for s in r["steps"]), [n["name"] for n in r["nodes"]]))
+        shown = rows[:MAX_CONNECTIONS]
+        chunk_ids = dict.fromkeys(c for r in shown for s in r["steps"] for c in (s.get("chunk_ids") or [])[:5])
+        passages = {p["chunk_id"]: p for p in await self.reader.chunks_by_ids(tenant_id, list(chunk_ids))}
+        paths = [ConnectionPath(nodes=[EntityOut(**n) for n in r["nodes"]], steps=[_step(s, passages) for s in r["steps"]])
+                 for r in shown]
+        return ConnectionOut(source=source, target=target, connected=bool(paths), max_hops=max_hops, total=len(rows),
+                             hops=len(paths[0].steps) if paths else None, paths=paths)
+
+    async def entity_detail(self, tenant_id: str, entity_id: str) -> EntityDetail:
+        row = await self._entity(tenant_id, entity_id)
         rels = await self.reader.subgraph(tenant_id, entity_id, None, 200)
         neighbors: dict[str, EntityOut] = {}
         for r in rels:

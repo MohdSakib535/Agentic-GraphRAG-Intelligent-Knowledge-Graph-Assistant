@@ -71,7 +71,7 @@ class FakeGoogle:
         return code, params["state"]
 
     def _build(self) -> FastAPI:
-        app = FastAPI()
+        app = FastAPI(telemetry={"auto_configure": False})  # never wait for an exporter when a test ends
 
         def authorised(request: Request) -> bool:
             return request.headers.get("authorization") == "Bearer fake-drive-token"

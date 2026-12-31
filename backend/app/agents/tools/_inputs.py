@@ -5,9 +5,11 @@ from pydantic import BaseModel, Field, field_validator
 from app.graph.schema import ENTITY_TYPES, RelationType
 from app.schemas.search import MetadataFilter
 
+MAX_QUERY = 2000
+
 
 class RetrievalToolInput(BaseModel):
-    query: str = Field(min_length=1, max_length=2000, description="Natural-language search query")
+    query: str = Field(min_length=1, max_length=MAX_QUERY, description="Natural-language search query")
     entities: list[str] = Field(default_factory=list, max_length=15, description="Named entities in the query")
     relations: list[str] = Field(default_factory=list, max_length=8, description="Relationship types of interest")
     answer_type: str | None = Field(default=None, description="Expected entity type of the answer")

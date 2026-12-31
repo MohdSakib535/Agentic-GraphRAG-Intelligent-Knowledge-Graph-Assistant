@@ -22,6 +22,16 @@ def _source_line(src: dict[str, Any]) -> str:
     return f"[{src.get('index')}] {loc}"
 
 
+def _meta(msg: Message) -> str:
+    """How an answer came about: strategy, confidence and the documents the question was limited to."""
+    meta = [f"strategy {msg.retrieval_strategy}"] if msg.retrieval_strategy else []
+    if msg.confidence is not None:
+        meta.append(f"confidence {msg.confidence:.2f}")
+    if documents := (msg.trace or {}).get("documents"):
+        meta.append("answered only from " + ", ".join(d["filename"] for d in documents))
+    return " · ".join(meta)
+
+
 def to_markdown(conversation: Conversation, messages: list[Message]) -> str:
     lines = [f"# {conversation.title}", "",
              f"_Exported {datetime.now(UTC).strftime('%Y-%m-%d %H:%M UTC')} · Agentic GraphRAG_", ""]
@@ -30,11 +40,8 @@ def to_markdown(conversation: Conversation, messages: list[Message]) -> str:
             lines += [f"## Q: {msg.content}", ""]
             continue
         lines += [msg.content, ""]
-        meta = [f"strategy {msg.retrieval_strategy}"] if msg.retrieval_strategy else []
-        if msg.confidence is not None:
-            meta.append(f"confidence {msg.confidence:.2f}")
-        if meta:
-            lines += [f"_{' · '.join(meta)}_", ""]
+        if meta := _meta(msg):
+            lines += [f"_{meta}_", ""]
         if msg.sources:
             lines.append("**Sources**")
             lines += [f"- {_source_line(s)}" + (f" — {s['snippet'][:200]}" if s.get("snippet") else "")
@@ -61,13 +68,8 @@ def to_html(conversation: Conversation, messages: list[Message]) -> str:
             parts.append(f"<h2>Q: {escape(msg.content)}</h2>")
             continue
         parts.append("<p class='answer'>" + escape(msg.content).replace("\n", "<br/>") + "</p>")
-        meta = []
-        if msg.retrieval_strategy:
-            meta.append(f"strategy {escape(msg.retrieval_strategy)}")
-        if msg.confidence is not None:
-            meta.append(f"confidence {msg.confidence:.2f}")
-        if meta:
-            parts.append(f"<p class='meta'>{' · '.join(meta)}</p>")
+        if meta := _meta(msg):
+            parts.append(f"<p class='meta'>{escape(meta)}</p>")
         if msg.sources:
             parts.append("<p><b>Sources</b></p><ul>")
             parts += [f"<li>{escape(_source_line(s))}</li>" for s in msg.sources]

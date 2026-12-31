@@ -322,7 +322,30 @@ class GraphReader:
         cypher = Q.PATHS_BETWEEN.replace("{max_hops}", str(hops))
         return await self._read(cypher, tenant_id=_require_tenant(tenant_id), entity_ids=entity_ids, limit=limit)
 
+    async def connections(self, tenant_id: str, source_id: str, target_id: str, max_hops: int,
+                          limit: int = 200) -> list[dict[str, Any]]:
+        """Shortest paths between two different entities: ``{nodes: [...], steps: [...]}`` in walking order."""
+        cypher = Q.CONNECTIONS.replace("{max_hops}", str(max(1, min(int(max_hops), 6))))
+        return await self._read(cypher, tenant_id=_require_tenant(tenant_id), source_id=source_id, target_id=target_id,
+                                limit=limit)
+
+    # ------------------------------------------------- topics for suggested questions
+    async def question_topics(self, tenant_id: str, rel_types: list[str], per_kind: int) -> list[dict[str, Any]]:
+        return await self._read(Q.QUESTION_TOPICS, tenant_id=_require_tenant(tenant_id),
+                                rel_types=[safe_rel_type(r) for r in rel_types], per_kind=per_kind)
+
+    async def two_step_topics(self, tenant_id: str, per_kind: int) -> list[dict[str, Any]]:
+        return await self._read(Q.TWO_STEP_TOPICS, tenant_id=_require_tenant(tenant_id), per_kind=per_kind)
+
+    async def defined_entities(self, tenant_id: str, types: list[str], limit: int) -> list[dict[str, Any]]:
+        return await self._read(Q.DEFINED_ENTITIES, tenant_id=_require_tenant(tenant_id),
+                                types=[safe_entity_label(t) for t in types], limit=limit)
+
     # ------------------------------------------------------------ explorer
+    async def passage(self, tenant_id: str, document_id: str, chunk_id: str | None = None) -> dict[str, Any] | None:
+        rows = await self._read(Q.PASSAGE, tenant_id=_require_tenant(tenant_id), document_id=document_id, chunk_id=chunk_id)
+        return rows[0] if rows else None
+
     async def stats(self, tenant_id: str) -> dict[str, Any]:
         tenant_id = _require_tenant(tenant_id)
         rows = await self._read(Q.GRAPH_STATS, tenant_id=tenant_id)

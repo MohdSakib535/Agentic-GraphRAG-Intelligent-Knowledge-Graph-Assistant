@@ -8,6 +8,7 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 
 from app.agents.nodes.common import AgentDeps, emit, step
+from app.agents.tools._inputs import MAX_QUERY
 
 
 def make_retrieval_node(deps: AgentDeps, strategy: str) -> Any:
@@ -15,7 +16,8 @@ def make_retrieval_node(deps: AgentDeps, strategy: str) -> Any:
 
     async def retrieve(state: dict[str, Any], config: RunnableConfig) -> dict[str, Any]:
         started = time.perf_counter()
-        query = state.get("rewritten_query") or state.get("standalone_question") or state["question"]
+        # A rewritten query can be longer than the question it comes from.
+        query = (state.get("rewritten_query") or state.get("standalone_question") or state["question"])[:MAX_QUERY]
         relaxed = strategy == "HYBRID" and state.get("retry_count", 0) >= 2
         emit("retrieval_started", {"strategy": strategy, "query": query, "tool": tool.name, "attempt": state.get("retry_count", 0) + 1})
         args: dict[str, Any] = {

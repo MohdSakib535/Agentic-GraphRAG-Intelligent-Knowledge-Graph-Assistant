@@ -125,7 +125,7 @@ async def _agentic(container: Container, item: dict[str, Any], tenant_id: str, s
 
     conv = f"eval-{uuid.uuid4().hex}"
     config = {"configurable": {"thread_id": thread_id(tenant_id, conv), "tenant_id": tenant_id,
-                               "denied_document_ids": scope.to_config()},
+                               **scope.to_config()},
               "recursion_limit": RECURSION_LIMIT}
     state: dict[str, Any] = {}
     context: list[str] = []

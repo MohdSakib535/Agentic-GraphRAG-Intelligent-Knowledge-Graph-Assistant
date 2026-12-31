@@ -244,6 +244,63 @@ class InMemoryGraph:
         ids = set(entity_ids)
         return [{**r, "hops": 1} for r in rows if r["source_id"] in ids and r["target_id"] in ids][:limit]
 
+    async def entity(self, tenant_id: str, entity_id: str) -> dict[str, Any] | None:
+        e = next((e for e in self._tenant_entities(tenant_id) if e["id"] == entity_id), None)
+        return {"id": e["id"], "name": e["name"], "type": e["type"], "description": e.get("description")} if e else None
+
+    async def connections(self, tenant_id: str, source_id: str, target_id: str, max_hops: int, limit: int = 200) -> list[dict[str, Any]]:
+        """All shortest paths, breadth first."""
+        around: dict[str, list[tuple[str, dict[str, Any]]]] = defaultdict(list)
+        for r in self._rel_rows(tenant_id):
+            around[r["source_id"]].append((r["target_id"], r))
+            around[r["target_id"]].append((r["source_id"], r))
+        paths: list[tuple[list[str], list[dict[str, Any]]]] = [([source_id], [])]
+        for _ in range(max_hops):
+            paths = [([*ids, there], [*steps, r]) for ids, steps in paths for there, r in around[ids[-1]] if there not in ids]
+            found = [p for p in paths if p[0][-1] == target_id]
+            if found:
+                return [{"nodes": [{k: self.entities[i][k] for k in ("id", "name", "type")} for i in ids], "steps": steps}
+                        for ids, steps in found[:limit]]
+        return []
+
+    async def question_topics(self, tenant_id: str, rel_types: list[str], per_kind: int) -> list[dict[str, Any]]:
+        links: dict[tuple[str, str, str, str], dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+        for r in self._rel_rows(tenant_id):
+            if r["relationship"] in rel_types:
+                links[(r["relationship"], "source", r["source_type"], r["target_type"])][r["source"]].add(r["target"])
+                links[(r["relationship"], "target", r["target_type"], r["source_type"])][r["target"]].add(r["source"])
+        return [{"relationship": rel, "side": side, "type": etype, "other_type": other,
+                 "names": [{"name": n, "links": len(o)} for n, o in sorted(names.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:per_kind]]}
+                for (rel, side, etype, other), names in links.items()]
+
+    async def two_step_topics(self, tenant_id: str, per_kind: int) -> list[dict[str, Any]]:
+        rows = self._rel_rows(tenant_id)
+        people: dict[str, set[str]] = defaultdict(set)
+        for uses in (r for r in rows if r["relationship"] == "USES" and (r["source_type"], r["target_type"]) == ("Project", "Technology")):
+            people[uses["target"]] |= {r["source"] for r in rows if r["relationship"] == "WORKS_ON"
+                                       and r["target_id"] == uses["source_id"] and r["source_type"] == "Person"}
+        ranked = sorted(((n, len(p)) for n, p in people.items() if p), key=lambda x: (-x[1], x[0]))
+        return [{"name": n, "links": c} for n, c in ranked[:per_kind]]
+
+    async def defined_entities(self, tenant_id: str, types: list[str], limit: int) -> list[dict[str, Any]]:
+        texts: dict[str, str] = defaultdict(str)
+        visible = {c["id"]: c["text"] for c in self._tenant_chunks(tenant_id)}
+        for chunk, entity in self.mentions:
+            texts[entity] += visible.get(chunk, "") + "\n"
+        rows = [e for e in self._tenant_entities(tenant_id) if e["type"] in types
+                and any(e["name"] + verb in texts[e["id"]] for verb in (" is a ", " is an ", " is the "))]
+        return [{k: e[k] for k in ("name", "type")} for e in sorted(rows, key=lambda e: e["name"])[:limit]]
+
+    async def passage(self, tenant_id: str, document_id: str, chunk_id: str | None = None) -> dict[str, Any] | None:
+        chunks = sorted((c for c in self._tenant_chunks(tenant_id) if c["document_id"] == document_id),
+                        key=lambda c: c["chunk_index"])
+        at = next((i for i, c in enumerate(chunks) if chunk_id in (None, c["id"])), None)
+        if at is None:
+            return None
+        return {**self._chunk_row(chunks[at], 1.0), "content_type": chunks[at].get("content_type", "text"),
+                "previous_id": chunks[at - 1]["id"] if at else None,
+                "next_id": chunks[at + 1]["id"] if at + 1 < len(chunks) else None}
+
     async def stats(self, tenant_id: str) -> dict[str, Any]:
         return {"entities": len(self._tenant_entities(tenant_id)), "relationships": len(self._rel_rows(tenant_id)),
                 "chunks": len(self._tenant_chunks(tenant_id)),

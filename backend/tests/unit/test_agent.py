@@ -7,9 +7,13 @@ from typing import Any
 
 from agent_helpers import ask
 
+from app.agents.nodes.common import relevant_facts
 from app.agents.state import INSUFFICIENT_EVIDENCE_ANSWER
 from app.agents.workflow import thread_id
-from app.retrieval.types import RetrievalResult
+from app.retrieval.graph import GraphRetriever
+from app.retrieval.query_parsing import asked_side
+from app.retrieval.types import LinkedEntity, RetrievalResult
+from app.schemas.search import GraphFact
 from conftest import TENANT_A, TENANT_B
 
 
@@ -106,7 +110,7 @@ async def test_agent_respects_tenant_isolation(container) -> None:
 
 
 async def test_direct_route_for_small_talk(container) -> None:
-    from app.agents.nodes.generate_answer import DIRECT_ANSWER
+    from app.agents.phrases import DIRECT_ANSWER
 
     result = await ask(container, "hello")
     assert result["retrieval_strategy"] == "DIRECT" and result["answer"] == DIRECT_ANSWER
@@ -130,3 +134,29 @@ async def test_memory_tracks_bridge_entities_for_follow_ups(container) -> None:
     follow = await ask(container, "What technologies does that project use?", conversation=conversation)
     assert follow["standalone_question"] == "What technologies does Project Alpha use?"
     assert "Kafka" in follow["answer"] and "Redis" in follow["answer"]
+
+
+def test_a_manager_in_the_middle_is_not_mixed_up_with_the_people_below() -> None:
+    """Regression: "Who does Rahul report to?" was answered with everybody who reports to Rahul."""
+    facts = [GraphFact(source=s, source_type="Person", relationship="REPORTS_TO", target=t, target_type="Person")
+             for s, t in (("Amit", "Rahul"), ("Neha", "Rahul"), ("Rahul", "Meera"))]
+    anchor = LinkedEntity(id="r", name="Rahul", type="Person")
+    for question, names in (("Who does Rahul report to?", ["Meera"]), ("Who reports to Rahul?", ["Amit", "Neha"])):
+        candidates, _ = GraphRetriever._answer_candidates(facts, "Person", [anchor], [], "REPORTS_TO", ["REPORTS_TO"],
+                                                          side=asked_side(question))
+        assert [c.name for c in candidates] == names
+        state = {"question": question, "linked_entities": [anchor.model_dump()], "relations": ["REPORTS_TO"],
+                 "answer_candidates": names}
+        shown = relevant_facts(state, [f.model_dump() for f in facts])
+        assert {f["target" if names == ["Meera"] else "source"] for f in shown} == set(names)
+
+
+async def test_nobody_above_is_not_answered_with_the_people_below(container) -> None:
+    result = await ask(container, "Who does Rahul report to?")
+    assert not result["answer"].startswith("Amit, Neha, Priya") and result["retrieved"]["answer_candidates"] == []
+
+
+async def test_a_very_long_question_is_answered(container) -> None:
+    """Regression: a message may have 4,000 characters, but more than 2,000 crashed the analysis."""
+    result = await ask(container, "Who manages Project Alpha? " + "Please look at the overview. " * 130)
+    assert len(result["standalone_question"]) == 2000 and result["answer"]

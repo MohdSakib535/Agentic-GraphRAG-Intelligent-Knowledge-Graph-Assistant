@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import func, select, true
@@ -81,7 +82,7 @@ class DocumentService:
                            stage=JobStage.QUEUED, stage_history=[], stats={})
         self.db.add(job)
         record_audit(self.db, "document.reprocess", tenant_id=tenant_id, user_id=user_id, resource_type="document",
-                     resource_id=str(document_id))
+                     resource_id=str(document_id), details={"filename": document.filename})
         await self.db.commit()
         await self._enqueue(job)
         return job
@@ -113,6 +114,23 @@ class DocumentService:
             raise NotFoundError("Document not found", code="DOCUMENT_NOT_FOUND")
         return document
 
+    async def original(self, tenant_id: uuid.UUID, document_id: uuid.UUID, scope: AccessScope) -> tuple[Document, Path]:
+        """The document and the path of the file that was uploaded, under the same visibility rules as :meth:`get`."""
+        document = await self.get(tenant_id, document_id, scope)
+        path = self.storage.locate(document.storage_path)
+        if not await asyncio.to_thread(path.is_file):
+            logger.error("stored_file_missing", extra={"document_id": str(document_id)})
+            raise NotFoundError("The original file is no longer stored on the server", code="FILE_NOT_STORED")
+        return document, path
+
+    async def download(self, tenant_id: uuid.UUID, user_id: uuid.UUID, document_id: uuid.UUID,
+                       scope: AccessScope) -> tuple[Document, Path]:
+        document, path = await self.original(tenant_id, document_id, scope)
+        record_audit(self.db, "document.download", tenant_id=tenant_id, user_id=user_id, resource_type="document",
+                     resource_id=str(document_id), details={"filename": document.filename})
+        await self.db.commit()
+        return document, path
+
     async def latest_job(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> IngestionJob | None:
         return (
             await self.db.execute(
@@ -128,7 +146,8 @@ class DocumentService:
         document = await self.get(tenant_id, document_id)
         document.access_groups = normalize_groups(access_groups)
         record_audit(self.db, "document.access_changed", tenant_id=tenant_id, user_id=user_id, resource_type="document",
-                     resource_id=str(document_id), details={"access_groups": document.access_groups})
+                     resource_id=str(document_id),
+                     details={"filename": document.filename, "access_groups": document.access_groups})
         await self.db.commit()
         if self.cache is not None:
             await self.cache.invalidate_tenant(str(tenant_id))  # cached answers were computed under the old ACL

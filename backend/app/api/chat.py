@@ -10,8 +10,10 @@ from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 
+from app.core.access import AccessScope, ChosenDocument, limit_to_documents, use_scope
 from app.core.dependencies import (
     AccessScopeDep,
     ContainerDep,
@@ -23,25 +25,40 @@ from app.core.dependencies import (
 )
 from app.core.errors import AppError, error_payload
 from app.core.logging import get_logger, request_id_ctx
-from app.schemas.chat import ChatRequest, ChatResponse, ConversationOut, FeedbackRequest, MessageOut
+from app.schemas.chat import ChatRequest, ChatResponse, ConversationOut, FeedbackRequest, MessageOut, SuggestionsOut
 from app.schemas.common import ERROR_RESPONSES
 from app.services import export_service, quotas
 from app.services.chat_service import ChatService
 from app.services.feedback_service import FeedbackService
+from app.services.suggestion_service import SuggestionService
+from app.utils.language import Language
 
 router = APIRouter(prefix="/chat", tags=["Chat"], responses=ERROR_RESPONSES)
 logger = get_logger(__name__)
+
+
+async def _narrowed(document_ids: list[uuid.UUID] | None, user: CurrentUser, scope: AccessScope,
+                    db: AsyncSession) -> tuple[AccessScope, list[ChosenDocument]]:
+    if not document_ids:
+        return scope, []
+    return await limit_to_documents(db, user.tenant_id, scope, document_ids)
 
 
 @router.post("", response_model=ChatResponse, dependencies=[Depends(RateLimit("chat"))],
              summary="Ask a question (agentic GraphRAG)")
 async def chat(body: ChatRequest, user: CurrentUserDep, scope: AccessScopeDep, db: DBSession,
                container: ContainerDep) -> ChatResponse:
-    """Runs the LangGraph agent: analyze -> route -> retrieve -> grade -> (rewrite) -> generate -> verify."""
+    """Runs the LangGraph agent: analyze -> route -> retrieve -> grade -> (rewrite) -> generate -> verify.
+
+    `document_ids` limits the answer to chosen documents. Questions may be asked in English, Hindi or Hinglish; `language`
+    sets the language of the answer.
+    """
+    scope, documents = await _narrowed(body.document_ids, user, scope, db)
     await quotas.consume_question(container.settings, user.tenant_id)
     service = ChatService(db, container)
     conversation = await service.get_or_create_conversation(user.tenant_id, user.id, body.conversation_id, body.message)
-    result = await service.run_turn(user.tenant_id, user.id, conversation, body.message, scope)
+    result = await service.run_turn(user.tenant_id, user.id, conversation, body.message, scope,
+                                    language=body.language, documents=documents)
     return ChatResponse.model_validate(result)
 
 
@@ -50,6 +67,7 @@ async def chat(body: ChatRequest, user: CurrentUserDep, scope: AccessScopeDep, d
                                   "retrieval_completed, reasoning, token, citation, verification, completed events")
 async def chat_stream(body: ChatRequest, user: CurrentUserDep, scope: AccessScopeDep, db: DBSession,
                       container: ContainerDep) -> EventSourceResponse:
+    scope, documents = await _narrowed(body.document_ids, user, scope, db)
     await quotas.consume_question(container.settings, user.tenant_id)
     service = ChatService(db, container)
     conversation = await service.get_or_create_conversation(user.tenant_id, user.id, body.conversation_id, body.message)
@@ -57,7 +75,8 @@ async def chat_stream(body: ChatRequest, user: CurrentUserDep, scope: AccessScop
 
     async def events() -> AsyncIterator[dict[str, Any]]:
         try:
-            async for event in service.stream_turn(user.tenant_id, user.id, conversation, body.message, scope):
+            async for event in service.stream_turn(user.tenant_id, user.id, conversation, body.message, scope,
+                                                   language=body.language, documents=documents):
                 yield {"event": event["event"], "data": json.dumps(event["data"], default=str)}
         except AppError as exc:
             yield {"event": "error", "data": json.dumps(error_payload(exc.code, exc.message, request_id))}
@@ -67,6 +86,18 @@ async def chat_stream(body: ChatRequest, user: CurrentUserDep, scope: AccessScop
                    "data": json.dumps(error_payload("INTERNAL_ERROR", "An unexpected error occurred", request_id))}
 
     return EventSourceResponse(events(), ping=15, headers={"X-Accel-Buffering": "no"})
+
+
+@router.get("/suggestions", response_model=SuggestionsOut, dependencies=[Depends(RateLimit("default"))],
+            summary="Questions my documents can answer")
+async def suggestions(user: CurrentUserDep, scope: AccessScopeDep, db: DBSession, container: ContainerDep,
+                      document_ids: Annotated[list[uuid.UUID] | None, Query(max_length=50)] = None,
+                      language: Annotated[Language, Query()] = "en",
+                      limit: Annotated[int, Query(ge=1, le=8)] = 4) -> SuggestionsOut:
+    """Built from facts in the knowledge graph that the caller may see (and that the chosen documents state)."""
+    scope, _ = await _narrowed(document_ids, user, scope, db)
+    with use_scope(scope):
+        return SuggestionsOut(questions=await SuggestionService(container).questions(user.tenant, scope, language, limit))
 
 
 @router.get("/conversations", response_model=list[ConversationOut], summary="List my conversations")

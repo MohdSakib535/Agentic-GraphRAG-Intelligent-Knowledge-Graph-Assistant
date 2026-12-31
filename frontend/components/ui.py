@@ -16,6 +16,7 @@ Rules every helper follows
 from __future__ import annotations
 
 import html
+import re
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, Literal
@@ -184,12 +185,45 @@ ul.ui-evid,ul.ui-timeline{padding-left:0!important}
 .ui-evid__head b{color:var(--ui-brand-ink)}
 .ui-evid__meta{color:var(--ui-muted);font-weight:400;font-size:.8rem}
 .ui-evid p{margin:.2rem 0 0;color:var(--ui-muted);font-size:.86rem;line-height:1.5;overflow-wrap:anywhere}
+/* the choice of documents and language stays in view while the conversation scrolls; in a small window it would cover
+   the logo and the button that opens the sidebar */
+.st-key-chat-scope{padding:.6rem 0}
+@media (min-width:1200px){
+  [data-testid="stLayoutWrapper"]:has(> .st-key-chat-scope){position:sticky;top:0;z-index:5;background:var(--ui-bg)}
+}
+
+/* sources that can be opened: a chip that is a button */
+[class*="st-key-sources-"]{gap:.35rem .4rem}
+[class*="st-key-sources-"] button{min-height:1.7rem;padding:.1rem .65rem;border-radius:999px;border-color:transparent;
+  background:var(--ui-neutral-bg);color:var(--ui-neutral-fg)}
+[class*="st-key-sources-"] button p{font-size:.78rem;font-weight:600}
+[class*="st-key-sources-"] button strong{color:var(--ui-brand-ink)}
+[class*="st-key-sources-"] button:hover{background:var(--ui-brand-bg);color:var(--ui-brand-fg);border-color:var(--ui-brand)}
+.ui-quote{border-left:3px solid var(--ui-brand);padding:.1rem 0 .1rem .8rem;margin:.1rem 0 .4rem;font-size:.92rem;
+  overflow-wrap:anywhere}
+.ui-passage{border:1px solid var(--ui-border);border-radius:.8rem;background:var(--ui-surface-2);padding:.9rem 1.1rem;
+  font-size:.93rem;line-height:1.6;overflow-wrap:anywhere}
+.ui-passage p{margin:0 0 .7rem;white-space:pre-wrap}
+.ui-passage h5{margin:.2rem 0 .5rem;padding:0;font-size:1rem}
+.ui-passage table{border-collapse:collapse;margin:.2rem 0 .8rem;font-size:.88rem}
+.ui-passage :is(th,td){border:1px solid var(--ui-border);padding:.3rem .6rem;text-align:left;vertical-align:top}
+.ui-passage > :last-child{margin-bottom:0}
+.ui-passage mark,.ui-passage tr.is-marked{background:rgba(251,179,21,.38);color:inherit;border-radius:.2rem}
+[data-testid="stDialog"] [data-testid="stImage"] img{border:1px solid var(--ui-border);border-radius:.5rem}
+
 .st-key-suggestions button{border-radius:999px;font-size:.86rem;padding:.35rem .9rem;text-align:left}
 .st-key-convlist{gap:.15rem}
 .st-key-convlist button{justify-content:flex-start;text-align:left;min-height:2.2rem}
 .st-key-convlist button p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .st-key-convlist [data-testid="stBaseButton-secondary"]{background:var(--ui-brand-soft);border-color:transparent;
   color:var(--ui-brand-ink);font-weight:600}
+
+/* ---- chain of facts between two entities ---- */
+.ui-chain{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .5rem;margin:.1rem 0 .5rem}
+.ui-node{display:inline-flex;align-items:center;gap:.4rem;padding:.25rem .75rem;border-radius:999px;font-weight:650;
+  font-size:.92rem;border:1px solid var(--ui-border);background:var(--ui-surface-2)}
+.ui-node i{width:.65rem;height:.65rem;border-radius:50%;flex:none}
+.ui-link{color:var(--ui-muted);font-size:.86rem;white-space:nowrap}
 
 /* ---- legend dots ---- */
 .ui-legend{display:flex;flex-wrap:wrap;gap:.3rem 1rem;font-size:.85rem;color:var(--ui-muted);margin:.2rem 0 .6rem}
@@ -384,6 +418,15 @@ def esc(value: Any) -> str:
     return html.escape("" if value is None else str(value), quote=True)
 
 
+_MARKDOWN = re.compile(r"([!-/:-@\[-`{-~])")  # every ASCII punctuation mark
+
+
+def md(value: Any) -> str:
+    """Text for a widget label or a caption. Streamlit reads those as Markdown; names from documents are shown as is."""
+    escaped = _MARKDOWN.sub(r"\\\1", "" if value is None else str(value))
+    return re.sub(r":(?=\w)", ":\u2060", escaped)  # an invisible joiner keeps ":smile:" from becoming a picture
+
+
 def icon(name: str, *, spin: bool = False) -> str:
     """Inline Material icon (decorative: hidden from screen readers)."""
     cls = "ui-ico ui-spin" if spin else "ui-ico"
@@ -567,7 +610,7 @@ def suggestions(options: Sequence[str], *, key: str, align: Literal["left", "cen
     clicked: str | None = None
     with st.container(horizontal=True, horizontal_alignment=align, key="suggestions", gap="small"):
         for i, text in enumerate(options):
-            if st.button(text, key=f"{key}-{i}", icon=":material/north_east:", type="secondary"):
+            if st.button(md(text), key=f"{key}-{i}", icon=":material/north_east:", type="secondary", wrap=True):
                 clicked = text
     return clicked
 

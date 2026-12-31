@@ -194,6 +194,41 @@ def test_document_permissions_and_curation(client, tenant) -> None:
                         json={"name": "nope"}).status_code == 403
 
 
+def test_a_source_opens_its_document_and_answers_can_be_limited(client, tenant) -> None:
+    docs = {d["filename"]: d["id"] for d in client.get(f"{API}/documents", headers=tenant).json()["items"]}
+    pdf = docs["architecture.pdf"]
+    r = client.post(f"{API}/chat", headers=tenant, json={"message": "What is Kafka?", "document_ids": [pdf]})
+    assert r.status_code == 200, r.text
+    assert r.json()["sources"] and {s["document_id"] for s in r.json()["sources"]} == {pdf}
+    source = r.json()["sources"][0]
+    page = client.post(f"{API}/documents/{pdf}/pages/{source['page_number']}/image", headers=tenant,
+                       json={"highlight": source["quotes"]})
+    assert page.status_code == 200 and page.content.startswith(b"\x89PNG"), page.text[:200]
+    assert page.headers["x-page-count"] == "4" and page.headers["x-passage-marked"] == "true"
+    assert client.get(f"{API}/documents/{pdf}/file", headers=tenant).content == (SAMPLES / "architecture.pdf").read_bytes()
+    # The glossary does not say who manages the project, although other documents do.
+    limited = client.post(f"{API}/chat", headers=tenant,
+                          json={"message": "Who manages Project Alpha?", "document_ids": [docs["technology-glossary.txt"]]})
+    assert limited.json()["answer"] == INSUFFICIENT
+
+
+def test_hinglish_suggestions_connections_and_activity(client, tenant) -> None:
+    hinglish = ask(client, tenant, "Project Alpha ko kaun manage karta hai?")
+    assert hinglish["language"] == "hinglish" and "Rahul" in hinglish["answer"] and hinglish["sources"]
+    questions = client.get(f"{API}/chat/suggestions", headers=tenant).json()["questions"]
+    assert questions and ask(client, tenant, questions[0])["sources"]  # a suggested question has an answer
+
+    def entity(name: str) -> str:
+        found = client.get(f"{API}/graph/entities", headers=tenant, params={"q": name}).json()
+        return next(e["id"] for e in found if e["name"] == name)
+
+    path = client.get(f"{API}/graph/path", headers=tenant, params={"source_id": entity("Rahul"), "target_id": entity("Kafka")})
+    assert path.status_code == 200, path.text
+    assert path.json()["hops"] == 2 and all(s["evidence"] for s in path.json()["paths"][0]["steps"])
+    log = client.get(f"{API}/activity", headers=tenant, params={"category": "documents"}).json()
+    assert {"architecture.pdf", "team-directory.md"} <= {entry["subject"] for entry in log["items"]}
+
+
 def test_metrics_and_observability() -> None:
     base = API.rsplit("/api/", 1)[0]
     text = httpx.get(f"{base}/metrics", timeout=5).text

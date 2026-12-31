@@ -4,6 +4,7 @@ import pytest
 
 from app.agents.router import candidate_entities, choose_strategy, resolve_coreferences
 from app.retrieval.query_parsing import (
+    asked_side,
     expected_answer_type,
     information_terms,
     intermediate_type,
@@ -49,6 +50,23 @@ def test_query_parsing_helpers() -> None:
     assert information_terms("Who is Neha's manager?", ["Neha"]) == set()
     names = candidate_entities("Which developers work on Kafka projects managed by Rahul?")
     assert "Kafka" in names and "Rahul" in names
+
+
+@pytest.mark.parametrize(("question", "side"), [
+    ("Who does Amit report to?", ("REPORTS_TO", "target")),
+    ("Who is Amit reporting to?", ("REPORTS_TO", "target")),
+    ("Who is Neha's manager?", ("REPORTS_TO", "target")),
+    ("Who reports to Rahul?", ("REPORTS_TO", "source")),
+    ("Which people report to Rahul?", ("REPORTS_TO", "source")),
+    ("What does Project Beta depend on?", ("DEPENDS_ON", "target")),
+    ("Which projects depend on Kafka?", ("DEPENDS_ON", "source")),
+    ("Who does Rahul manage?", ("MANAGES", "target")),
+    ("Who manages Amit?", ("MANAGES", "source")),
+    ("Which developers work on Kafka projects managed by Rahul?", None),
+    ("What is Kafka?", None),
+])
+def test_which_end_of_a_relationship_is_asked(question: str, side: tuple[str, str] | None) -> None:
+    assert asked_side(question) == side
 
 
 def test_coreference_resolution_from_conversation_memory() -> None:

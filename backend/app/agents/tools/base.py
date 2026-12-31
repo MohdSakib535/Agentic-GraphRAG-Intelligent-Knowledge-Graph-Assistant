@@ -44,7 +44,7 @@ async def run_tool(
     started = time.perf_counter()
     try:
         tenant_id = tenant_from_config(config)
-        scope = AccessScope.from_config(((config or {}).get("configurable") or {}).get("denied_document_ids"))
+        scope = AccessScope.from_config((config or {}).get("configurable"))
         with use_scope(scope):
             data = await asyncio.wait_for(fn(tenant_id), timeout=timeout)
         out = ToolOutput(ok=True, tool=name, latency_ms=int((time.perf_counter() - started) * 1000), data=data)

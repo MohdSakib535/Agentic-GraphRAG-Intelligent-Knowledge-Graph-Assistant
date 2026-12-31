@@ -80,6 +80,27 @@ def primary_relation(question: str) -> str | None:
     return best[1] if best else None
 
 
+# Verbs whose two ends can be of the same type (person and person, project and project).
+_TWO_WAY = {"report": RelationType.REPORTS_TO, "depend": RelationType.DEPENDS_ON, "manage": RelationType.MANAGES,
+            "lead": RelationType.MANAGES}
+_ASKS_FOR_TARGET = re.compile(r"\b(?:does|do|did)\s+\S.*?\s(report|depend|manage|lead)\b"
+                              r"|\b(?:is|are)\s+\S.*?\s(report|depend)(?:ing|ent)\b", re.IGNORECASE)
+_ASKS_FOR_SOURCE = re.compile(r"\b(?:who|which|what)\b(?:\s+\w+)?\s+(?:(report|depend|manage|lead)s?|(?:is|are)\s+"
+                              r"(report|depend)(?:ing|ent))\b", re.IGNORECASE)
+
+
+def asked_side(question: str) -> tuple[str, str] | None:
+    """Which end of a relationship is asked for: "Who does Amit report to?" -> (REPORTS_TO, "target"), "Who reports to
+    Amit?" -> (REPORTS_TO, "source"). ``None`` when the question does not say."""
+    if re.search(r"\b\w+'s\s+(?:manager|boss|supervisor)\b", question, re.IGNORECASE):
+        return RelationType.REPORTS_TO.value, "target"
+    for pattern, side in ((_ASKS_FOR_TARGET, "target"), (_ASKS_FOR_SOURCE, "source")):
+        match = pattern.search(question)
+        if match:
+            return _TWO_WAY[next(g for g in match.groups() if g).lower()].value, side
+    return None
+
+
 def expected_answer_type(question: str) -> str | None:
     for pattern, etype in _ANSWER_TYPE_PATTERNS:
         if pattern.search(question):

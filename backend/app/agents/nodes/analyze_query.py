@@ -31,6 +31,8 @@ def make_analyze_query(deps: AgentDeps) -> Any:
             "linked_entities": [e.model_dump() for e in linked],
         }
         emit("query_analyzed", payload)
+        # Worth showing only if it says something else, such as a follow-up made complete or a translated question.
+        understood = analysis.standalone_question if analysis.standalone_question.strip() != state["question"].strip() else None
         return {
             "standalone_question": analysis.standalone_question,
             "intent": analysis.intent,
@@ -46,7 +48,7 @@ def make_analyze_query(deps: AgentDeps) -> Any:
             "regeneration_count": 0,
             "attempted_strategies": [],
             "rewritten_query": "",
-            "trace": step(state, "analyze_query", started, strategy=analysis.retrieval_strategy,
+            "trace": step(state, "analyze_query", started, understood_as=understood, strategy=analysis.retrieval_strategy,
                           intent=analysis.intent, entities=analysis.entities, relations=analysis.relationships),
         }
 

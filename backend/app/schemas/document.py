@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from app.schemas.common import ORMModel
 
@@ -70,6 +70,26 @@ class DocumentStats(ORMModel):
     failed_documents: int
     pending_documents: int
     total_chunks: int
+
+
+class PageImageRequest(BaseModel):
+    highlight: list[Annotated[str, StringConstraints(max_length=1000)]] = Field(
+        default_factory=list, max_length=5, description="Sentences or names to mark on the page")
+    width: int = Field(default=1100, ge=400, le=1600, description="Width of the picture in pixels")
+
+
+class PassageOut(BaseModel):
+    """One indexed passage. ``previous_id`` / ``next_id`` lead through the document."""
+
+    chunk_id: str
+    document_id: str
+    source_filename: str | None = None
+    page_number: int | None = None
+    section: str | None = None
+    content_type: str = "text"  # text | table
+    text: str
+    previous_id: str | None = None
+    next_id: str | None = None
 
 
 class DocumentAccessUpdate(ORMModel):

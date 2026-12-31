@@ -10,6 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from components import ui
+from components.source_viewer import Source, download_button, open_source
 from services.api_client import APIError
 from utils.session import can_modify, handle_api_error, is_admin, parse_groups
 
@@ -150,19 +151,23 @@ except APIError as exc:
 allowed = can_modify(doc.get("uploaded_by"), managed=doc.get("connector_id") is not None)
 
 with st.container(border=True):
-    head, act1, act2 = st.columns([5, 1.3, 1.3], vertical_alignment="center")
-    with head:
-        st.markdown(f"#### {doc['title'] or doc['filename']}")
-        ui.chips([
-            ui.status_chip(doc["status"]),
-            ui.chip(doc["file_type"].upper(), "neutral", "draft"),
-            ui.chip(", ".join(doc.get("access_groups") or []) or "Everyone in the workspace", "neutral",
-                    "lock" if doc.get("access_groups") else "public", text_only=True),
-            ui.chip("Synced from Google Drive", "info", "cloud_sync") if doc.get("connector_id") else "",
-        ])
-        st.caption(f"File: {doc['filename']}")
-    with act1:
-        if st.button("Reprocess", icon=":material/refresh:", disabled=not allowed, width="stretch",
+    st.markdown(f"#### {ui.md(doc['title'] or doc['filename'])}")
+    ui.chips([
+        ui.status_chip(doc["status"]),
+        ui.chip(doc["file_type"].upper(), "neutral", "draft"),
+        ui.chip(", ".join(doc.get("access_groups") or []) or "Everyone in the workspace", "neutral",
+                "lock" if doc.get("access_groups") else "public", text_only=True),
+        ui.chip("Synced from Google Drive", "info", "cloud_sync") if doc.get("connector_id") else "",
+    ])
+    st.caption(f"File: {ui.md(doc['filename'])}")
+    is_pdf = doc["file_type"] == "pdf"
+    with st.container(horizontal=True, gap="small"):
+        if st.button("View", icon=":material/visibility:", type="primary", key=f"view-{doc['id']}",
+                     disabled=not is_pdf and doc["status"] != "COMPLETED",  # other files are shown as they were indexed
+                     help="Look at the document here"):
+            open_source(Source(document_id=doc["id"], filename=doc["filename"], page=1 if is_pdf else None))
+        download_button(doc["id"], doc["filename"], key=f"download-{doc['id']}")
+        if st.button("Reprocess", icon=":material/refresh:", disabled=not allowed,
                      help="Run the ingestion pipeline again. Manual graph edits are kept."):
             try:
                 client.reprocess_document(doc["id"])
@@ -171,9 +176,7 @@ with st.container(border=True):
                 st.rerun()
             except APIError as exc:
                 st.error(str(exc))
-    with act2:
-        if st.button("Delete", icon=":material/delete:", disabled=not allowed, width="stretch",
-                     key=f"ask-delete-{doc['id']}"):
+        if st.button("Delete", icon=":material/delete:", disabled=not allowed, key=f"ask-delete-{doc['id']}"):
             ui.confirm_dialog(
                 "Delete document", doc["filename"],
                 "Its chunks, graph facts and stored file are deleted too. This cannot be undone.",

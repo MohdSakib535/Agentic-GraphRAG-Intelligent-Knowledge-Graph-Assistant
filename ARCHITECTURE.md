@@ -4,7 +4,7 @@
 >
 > Language Hinglish hai, taaki samajhna asan ho. Technical words English mein hi rakhe hain, taaki code, logs aur API ke naamon se match karein. Koi shabd mushkil lage to pehle neeche wala **"Sabse aasaan bhasha mein"** section padho, aur [Glossary](#23-glossary) dekho.
 >
-> Ye file code padhkar likhi gayi hai (branch `dev-v1`, 2026-12-23). Ports, defaults aur thresholds [`backend/app/core/config.py`](backend/app/core/config.py) aur [`docker-compose.yml`](docker-compose.yml) se liye gaye hain. Code badle to ye file bhi update karni padegi.
+> Ye file code padhkar likhi gayi hai (branch `dev-v1`, 2026-12-23; aakhri update 2026-12-31). Ports, defaults aur thresholds [`backend/app/core/config.py`](backend/app/core/config.py) aur [`docker-compose.yml`](docker-compose.yml) se liye gaye hain. Code badle to ye file bhi update karni padegi.
 
 ## 30 second mein
 
@@ -109,14 +109,15 @@ Jab aap sawaal puchte ho, ek **agent** decide karta hai ki vector se dhoondhna h
 | Sign in with Google | OIDC + PKCE. Button tabhi dikhta hai jab `GOOGLE_CLIENT_ID` aur `GOOGLE_CLIENT_SECRET` set hon | `app.py` | `/auth/google/*` |
 | Forgot password | Email mein reset link, link se naya password | `app.py` | `/auth/password/*` |
 | Dashboard | Document, graph aur conversation counts, recent activity | `1_Dashboard` | `/documents/stats`, `/graph/stats`, `/chat/conversations` |
-| Documents | Upload, ingestion progress, reprocess, delete, access groups | `2_Documents` | `/documents` |
-| Chat | Streaming jawab, citations, agent trace, 👍/👎, export (Markdown/PDF) | `3_Chat` | `/chat` |
-| Knowledge Graph | Graph explore karna; admin ke liye rename/merge/delete | `4_Knowledge_Graph` | `/graph` |
+| Documents | Upload, ingestion progress, document dekhna aur download, reprocess, delete, access groups | `2_Documents` | `/documents` |
+| Chat | English, Hindi ya Hinglish mein sawaal, streaming jawab, source par click se document khulna, sirf chune hue documents se jawab, sawaal ke suggestions, agent trace, 👍/👎, export (Markdown/PDF) | `3_Chat` | `/chat` |
+| Knowledge Graph | Graph explore karna, do cheezon ka connection dekhna; admin ke liye rename/merge/delete | `4_Knowledge_Graph` | `/graph` |
 | Evaluation | Vector RAG vs GraphRAG vs Agentic ka comparison | `5_Evaluation` | `/evaluation` |
 | Settings | Effective (non-secret) config, service health, workspace usage | `6_Settings` | `/settings`, `/health`, `/auth/tenant/usage` |
 | Chat with CSV | CSV upload karke analytics sawaal (SQL se) | `7_Chat_with_CSV` | `/datasets` |
 | Users (admin) | Users, roles, groups, answer feedback, SSO domain | `8_Users` | `/auth/users`, `/chat/feedback` |
 | Connectors (admin) | Google Drive folder ko knowledge base se sync | `9_Connectors` | `/connectors` |
+| Activity (admin) | Kisne kab login, upload, download, badlaav ya delete kiya | `10_Activity` | `/activity` |
 
 > **Email OTP / email verification is project se hata diya gaya hai.** Sign-up aur login par koi mail nahi jaati. Mail sirf **password-reset link** ke liye use hoti hai.
 
@@ -381,15 +382,16 @@ Saare paths `/api/v1` ke neeche hain. Interactive docs `http://localhost:8000/do
 |---|---|---|
 | **auth** `/auth` | `register`, `login`, `refresh`, `logout`, `me`, `providers` (public), `google/login`, `google/callback`, `google/exchange`, `password/forgot`, `password/reset`, `tenant/usage` | Public ya logged-in |
 | | `users` (POST, GET, PATCH `/{id}`), `tenant/sso-domain` (PUT) | **Admin** |
-| **documents** `/documents` | `upload`, list, `stats`, `/{id}`, `/{id}/status`, `/{id}/reprocess`, DELETE `/{id}` | Logged-in. Reprocess aur delete: uploader ya admin |
+| **documents** `/documents` | `upload`, list, `stats`, `/{id}`, `/{id}/status`, `/{id}/file`, `/{id}/passage`, `/{id}/pages/{page}/image` (POST), `/{id}/reprocess`, DELETE `/{id}` | Logged-in. Reprocess aur delete: uploader ya admin |
 | | `/{id}/access` (PUT) | **Admin** |
-| **chat** `/chat` | `""` (blocking), `stream` (SSE), `conversations`, `conversations/{id}/messages`, `conversations/{id}/export`, DELETE conversation, `messages/{id}/feedback` (PUT/DELETE) | Logged-in |
+| **chat** `/chat` | `""` (blocking), `stream` (SSE), `suggestions`, `conversations`, `conversations/{id}/messages`, `conversations/{id}/export`, DELETE conversation, `messages/{id}/feedback` (PUT/DELETE) | Logged-in |
 | | `feedback`, `feedback/evaluation-questions` | **Admin** |
-| **search aur graph** | `POST /search`, `GET /graph/stats`, `GET /graph/entities`, `GET /graph/entities/{id}`, `GET /graph/subgraph` | Logged-in |
+| **search aur graph** | `POST /search`, `GET /graph/stats`, `GET /graph/entities`, `GET /graph/entities/{id}`, `GET /graph/subgraph`, `GET /graph/path` | Logged-in |
 | **graph curation** `/graph` | `schema`, PATCH/DELETE `entities/{id}`, `entities/merge`, `relationships`, `relationships/delete` | **Admin** |
 | **datasets** `/datasets` | `upload`, list, `/{id}`, `/{id}/query`, DELETE | Logged-in |
 | **connectors** `/connectors` | create, list, `/{id}`, `/{id}/sync`, DELETE | **Admin** |
 | **evaluation** `/evaluation` | `run`, `results`, `dataset` | Logged-in |
+| **activity** `/activity` | list (`category`, `user_id`, `since`) | **Admin** |
 | **health** | `/health` (liveness), `/health/ready` (Postgres+Neo4j+Redis), `/settings` (logged-in, non-secret config) | Public / logged-in |
 | `/metrics` | Prometheus scrape (`/api/v1` ke bahar) | Optional bearer `METRICS_TOKEN` |
 
@@ -417,6 +419,7 @@ Saare paths `/api/v1` ke neeche hain. Interactive docs `http://localhost:8000/do
 | Users, roles, groups manage karna | Nahi | Haan |
 | Connectors, graph curation | Nahi | Haan |
 | Feedback list aur export | Nahi (sirf apni rating) | Haan |
+| Activity log dekhna | Nahi | Haan (sirf apne workspace ka) |
 | Google Workspace domain claim | Nahi | Haan |
 
 ### 6.3 Document-level permissions (access groups)
@@ -427,6 +430,7 @@ Saare paths `/api/v1` ke neeche hain. Interactive docs `http://localhost:8000/do
 - **Fail closed:** scope ke bina koi KB read hua to `ACCESS_SCOPE_MISSING` error aata hai, "sab dikha do" nahi.
 - Cache keys mein scope ka `fingerprint` hota hai, to alag-alag permission wale users ka cached result kabhi mix nahi hota.
 - Agent mein `denied_document_ids` runnable config ke saath jaata hai aur har node `scoped()` wrapper se wahi scope dobara apply karta hai.
+- **"Sirf in documents se jawab do"** bhi yahi mechanism use karta hai (`limit_to_documents`): us ek sawaal ke liye baaki saare documents "denied" maan liye jaate hain. Isliye chunks, graph facts, tools aur cache sab apne-aap choice maante hain, aur choice kabhi permission se zyada nahi dikha sakti. `documents_only=True` haath se jode gaye relationships ko bhi bahar rakhta hai, kyunki wo kisi document mein likhe nahi hain.
 
 ### 6.4 Login aur session
 
@@ -754,6 +758,7 @@ Chat ka dimaag ek **LangGraph workflow** hai ([`backend/app/agents/workflow.py`]
 - **LLM analysis (agar LLM hai):** structured `QueryAnalysis` (standalone question, intent, entities, relationships, answer type, strategy). **Small talk aur simple definition par LLM call skip.** LLM ke entities se dobara link hota hai.
 - **Sanity check:** LLM `GRAPH` bole par koi entity link na ho to `HYBRID`. `DIRECT` sirf asli small talk par; factual sawaal par kabhi nahi.
 - Question mein filename ho to `metadata_filters` banta hai.
+- **Hindi/Hinglish:** documents, graph aur saari search English mein rehti hai. Isliye sawaal pehle English mein badalta hai: LLM se, ya offline mode mein ek phrase book se ([`retrieval/hinglish.py`](backend/app/retrieval/hinglish.py)). Wahi English sawaal `standalone_question` ban jaata hai aur UI mein "Understood as" ke saath dikhta hai. Phrase book sirf aam, seedhe sawaal samajhti hai aur naam Latin letters mein chahiye ("Project Alpha ko kaun manage karta hai?"). Jo na samjhe, uska ant "evidence kaafi nahi" par hota hai, galat jawab par nahi.
 
 **2. `route_retrieval`**: strategy ke hisaab se node chunta hai (`DIRECT` seedha `generate_answer` par).
 
@@ -819,6 +824,8 @@ Phir `RETRIEVAL_THRESHOLD` (0.55) se compare: upar = sufficient. **LLM grader si
 - Agar `context_sufficient` false hai, ya koi source nahi mila, ya model `INSUFFICIENT_EVIDENCE` bole, ya LLM fail ho jaaye to jawab fixed insufficient-evidence text ban jaata hai aur **sources khali**.
 - Response mein wahi sources jaate hain jinhe jawab ne cite kiya. Agar jawab mein koi citation hi na mile to evidence ke saare sources jaate hain.
 - `DIRECT` strategy par ek fixed greeting jawab jaata hai.
+- **Jawab ki language:** sawaal ki language, ya jo user ne chuni ho (`auto`, `en`, `hi`, `hinglish`). Offline mode ke vaakya [`agents/phrases.py`](backend/app/agents/phrases.py) mein hain. Document ke apne shabd translate nahi hote, waise hi quote hote hain.
+- Har source ke saath `quotes` jaate hain: us passage ke wahi sentences jin par jawab tika hai. Source kholne par yahi mark hote hain ([10.13](#1013-source-kholna-suggestions-aur-connection)).
 
 ### 10.8 Verification
 
@@ -843,7 +850,7 @@ Phir `RETRIEVAL_THRESHOLD` (0.55) se compare: upar = sufficient. **LLM grader si
 `POST /chat/stream` Server-Sent Events deta hai. `POST /chat` wahi kaam karke sirf final response deta hai. [`backend/app/services/chat_service.py`](backend/app/services/chat_service.py) ka `stream_turn` ye karta hai:
 
 1. Pehle check hota hai ki ye conversation ka pehla message hai ya nahi. User ka message DB mein save.
-2. Config banta hai: thread id, `tenant_id`, `user_id`, `request_id`, `denied_document_ids`, `recursion_limit`.
+2. Config banta hai: thread id, `tenant_id`, `user_id`, `request_id`, `denied_document_ids`, `documents_only`, `recursion_limit`.
 3. Pehle turn par **answer cache** dekhta hai ([10.11](#1011-answer-cache)).
 4. Cache miss par `agent.astream(...)` chalata hai aur node updates ko events mein badalta hai.
 5. Assistant message save (answer, strategy, confidence, latency, sources, poora trace, verification, graph evidence, top chunks).
@@ -868,7 +875,7 @@ Frontend isi se "agent live kya kar raha hai" dikhata hai ([`frontend/components
 ### 10.11 Answer cache
 
 - Sirf **conversation ke pehle sawaal** par (kyunki baad ke jawab history par depend karte hain).
-- Key: answer cache version, `RETRIEVAL_VERSION`, **access-scope fingerprint**, `provider:model`, aur normalized question (lowercase, extra spaces hatao, aakhir ka `? . !` hatao). Matlab: alag permission wale ya alag model ke users ko kabhi doosre ka cached jawab nahi milta.
+- Key: answer cache version, `RETRIEVAL_VERSION`, **access-scope fingerprint** (chune hue documents bhi isi mein), `provider:model`, jawab ki language, aur normalized question (lowercase, extra spaces hatao, aakhir ka `? . !` hatao). Matlab: alag permission wale ya alag model ke users ko kabhi doosre ka cached jawab nahi milta.
 - TTL `ANSWER_CACHE_TTL_SECONDS` (1800). Knowledge base badalte hi (ingestion complete, document delete) tenant cache version badal jaata hai aur purane cached jawab ban jaate hain "unreachable".
 - Hit par agent memory `aupdate_state(..., as_node="finalize")` se restore hoti hai, taaki follow-up "that project" kaam kare. Event stream mein dikhta hai: *"Answer served from cache (same question, same permissions, unchanged knowledge base)"*.
 - Retrieval errors hon to jawab cache nahi hota.
@@ -880,6 +887,14 @@ Agent ke retrieval tools ([`backend/app/agents/tools/`](backend/app/agents/tools
 - **Tenant aur access scope server ke config se**, tool arguments se kabhi nahi. Model "doosre tenant ka data dikhao" jaisa argument bana hi nahi sakta.
 - Har tool call par timeout (`TOOL_TIMEOUT_SECONDS`=20) aur structured error (`ok`, `error.code`). Tool fail ho to node crash nahi karta, `retrieval_errors` mein code jaata hai aur grading use dekhti hai.
 - Har node `scoped()` wrapper mein chalta hai jo `denied_document_ids` ko ambient access scope bana deta hai.
+
+### 10.13 Source kholna, suggestions aur connection
+
+Ye teen cheezein agent ke bahar hain, par usi graph aur usi access scope par chalti hain.
+
+- **Source kholna:** PDF ka cited page tasveer ban kar aata hai, jawab wale sentences peele rang se mark hokar (`POST /documents/{id}/pages/{page}/image`). Page ek **alag, chhoti si process** banati hai ([`ingestion/page_image.py`](backend/app/ingestion/page_image.py), [`services/page_view.py`](backend/app/services/page_view.py)), jiske paas time limit, memory limit aur API ke secrets ke bina environment hota hai. Wajah: page banana poori API ko rok sakta hai, aur upload ki hui file par bharosa nahi kiya jaata. Word, TXT aur Markdown mein page nahi hote, to `GET /documents/{id}/passage` cited passage ka text deta hai. Original file `GET /documents/{id}/file` se download hoti hai, aur ye audit log mein likha jaata hai.
+- **Sawaal suggest karna:** [`services/suggestion_service.py`](backend/app/services/suggestion_service.py) graph ke asli facts se sawaal banata hai ("Who manages Project Alpha?"). Koi LLM nahi lagta. Sirf wahi facts lagte hain jo user dekh sakta hai, isliye har suggest kiye sawaal ka jawab documents mein hota hai.
+- **"Ye dono kaise jude hain?":** `GET /graph/path` do entities ke beech sabse chhoti fact chains dhoondhta hai (Cypher `allShortestPaths`, max 6 step). Har fact ke saath uska sentence aur document aata hai.
 
 ---
 
@@ -1092,7 +1107,7 @@ Limit poori hone par `QUOTA_EXCEEDED` (403). Workspace ka usage `GET /auth/tenan
 
 ### 16.4 Audit, logging
 
-- **Audit trail** (`audit_logs`): security-relevant actions, jaise `auth.register`, `auth.user_created`, `document.upload`, `document.reprocess`, `document.delete`, `dataset.upload`, `dataset.delete`, `connector.create`, `graph.*`. **Secrets ya document content kabhi nahi.**
+- **Audit trail** (`audit_logs`): security-relevant actions, jaise `auth.register`, `auth.user_created`, `document.upload`, `document.reprocess`, `document.delete`, `dataset.upload`, `dataset.delete`, `connector.create`, `document.download`, `graph.*`. **Secrets, document content ya kisi ka sawaal kabhi nahi.** Admin ise **Activity** page par aasaan shabdon mein dekhta hai ([`services/activity_service.py`](backend/app/services/activity_service.py)).
 - **Logging:** structured JSON (`LOG_JSON`). Har log line mein `request_id`, tenant aur user id (context se), aur secrets **redact** hote hain ([`backend/app/core/logging.py`](backend/app/core/logging.py)).
 
 ### 16.5 Metrics, traces, health
@@ -1112,21 +1127,22 @@ Streamlit app ([`frontend/`](frontend)) database ko kabhi nahi chhoota. Sab kuch
 
 - **Logged out:** sirf login page: Login aur Register tabs, "Forgot password?", aur (agar configured ho) "Sign in with Google".
 - **`?reset_token=...` ke saath aaye to:** sirf "Choose a new password" page.
-- **Logged in:** Home, Dashboard, Documents, Chat, Chat with CSV, Knowledge Graph, Evaluation, Settings. **Admin ko** extra: Users & groups, Connectors.
+- **Logged in:** Home, Dashboard, Documents, Chat, Chat with CSV, Knowledge Graph, Evaluation, Settings. **Admin ko** extra: Users & groups, Connectors, Activity.
 
 | Page | Kya dikhata hai | Mukhya API calls |
 |---|---|---|
 | `1_Dashboard` | Document, graph aur conversation metrics (border wale KPI tiles), ranked bar charts, recent activity table | `document_stats`, `graph_stats`, `list_documents`, `conversations` |
-| `2_Documents` | Upload (access groups ke saath; upload ke baad picker khaali ho jata hai), **live ingestion stepper**, status filter, clickable documents table. Row chunne par detail card: reprocess, delete (modal se confirm), tabs Ingestion / Metadata / Access | `upload_document`, `document_status`, `reprocess_document`, `set_document_access`, `delete_document` |
-| `3_Chat` | ChatGPT jaisa chat. Khaali chat par suggestion chips, live agent activity (SSE), numbered source chips, strategy / confidence / latency chips, ek "Evidence and reasoning" panel (Sources, Graph facts, Chunks, Agent steps), 👍/👎. Sidebar mein conversations, export aur delete (modal) | `chat_stream`, `chat`, `conversations`, `export_conversation`, `delete_conversation` |
-| `4_Knowledge_Graph` | Type ke rang wala interactive graph aur legend, search, type pills, "Focus on an entity" + depth, entity detail card. Admin ke liye Curate tabs: edit, merge, relationships, delete | `graph_subgraph`, `graph_entities`, `graph_entity`, `update_entity`, `merge_entities`, `add_relationship`... |
+| `2_Documents` | Upload (access groups ke saath; upload ke baad picker khaali ho jata hai), **live ingestion stepper**, status filter, clickable documents table. Row chunne par detail card: view, download, reprocess, delete (modal se confirm), tabs Ingestion / Metadata / Access | `upload_document`, `document_status`, `page_picture`, `passage`, `document_file`, `reprocess_document`, `set_document_access`, `delete_document` |
+| `3_Chat` | ChatGPT jaisa chat. Upar documents aur jawab ki language chunne ki row, khaali chat par documents se bane suggestion chips, live agent activity (SSE), numbered sources jo click par document kholte hain, strategy / confidence / latency chips, ek "Evidence and reasoning" panel (Sources, Graph facts, Chunks, Agent steps), 👍/👎. Sidebar mein conversations, export aur delete (modal) | `chat_stream`, `chat`, `suggested_questions`, `page_picture`, `passage`, `conversations`, `export_conversation`, `delete_conversation` |
+| `4_Knowledge_Graph` | Type ke rang wala interactive graph aur legend, search, type pills, "Focus on an entity" + depth, entity detail card. Doosra view "How are two connected?" do naamon ke beech ki chain dikhata hai. Admin ke liye Curate tabs: edit, merge, relationships, delete | `graph_subgraph`, `graph_entities`, `graph_entity`, `graph_connection`, `update_entity`, `merge_entities`, `add_relationship`... |
 | `5_Evaluation` | Run chalana. 4 KPI tiles (Vector RAG se delta ke saath), teen systems ka comparison table, quality / latency / category charts (har system ka rang fixed) aur per-question table | `run_evaluation`, `evaluation_results`, `evaluation_dataset` |
 | `6_Settings` | Service health chips, workspace usage meters, config cards (Models, Retrieval, Agent aur limits), feature on/off chips | `settings`, `health`, `tenant_usage` |
 | `7_Chat_with_CSV` | CSV upload, schema/preview, columns dekh kar bane suggested sawaal, generated SQL (edit karke rerun), chart. Dataset delete (modal) | `upload_dataset`, `datasets`, `query_dataset` |
 | `8_Users` (admin) | Users table (role, groups, status), edit aur add forms, SSO domain, answer feedback (filter aur export) | `list_users`, `create_user`, `update_user`, `set_sso_domain`, `feedback` |
 | `9_Connectors` (admin) | Drive connector cards (status, last-sync chips), Sync now, Remove (modal, "documents bhi delete karo" ke option ke saath), connect form | `connectors`, `create_connector`, `sync_connector`, `delete_connector` |
+| `10_Activity` (admin) | Kisne kya kiya aur kab: kind, person aur time ke filter, 50-50 rows ke pages | `activity`, `list_users` |
 
-Reusable parts ([`frontend/components/`](frontend/components)): `ui` (design layer, neeche 17.1), `charts` (Vega-Lite charts), `graph` (graph ki visualisation), `chat` (message rendering), `citations` (source chips), `agent_status` (live steps aur trace).
+Reusable parts ([`frontend/components/`](frontend/components)): `ui` (design layer, neeche 17.1), `charts` (Vega-Lite charts), `graph` (graph ki visualisation), `connection` (do entities ke beech ki chains), `chat` (message rendering, documents aur language ki row), `citations` (source buttons), `source_viewer` (document kholne wala dialog), `agent_status` (live steps aur trace).
 
 ### 17.1 Look aur feel kahan se aata hai
 

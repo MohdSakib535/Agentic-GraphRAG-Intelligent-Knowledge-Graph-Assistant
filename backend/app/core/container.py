@@ -31,6 +31,7 @@ from app.retrieval.hybrid import HybridRetriever
 from app.retrieval.reranker import build_reranker
 from app.retrieval.retriever import RetrievalService
 from app.retrieval.vector import VectorRetriever
+from app.services.page_view import PageRenderer
 
 logger = get_logger(__name__)
 
@@ -47,6 +48,7 @@ class Container:
     agent: CompiledStateGraph
     checkpointer: BaseCheckpointSaver
     cache: TenantCache | None
+    pages: PageRenderer = field(default_factory=PageRenderer)
     extras: dict[str, Any] = field(default_factory=dict)
 
 

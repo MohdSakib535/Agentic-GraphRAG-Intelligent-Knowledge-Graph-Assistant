@@ -11,18 +11,14 @@ from typing import Any
 
 import streamlit as st
 
-from services.api_client import APIClient, APIError, Tokens
+from services.api_client import APIClient, APIError
 
 _AUTH_KEYS = ("tokens", "user", "tenant")
-_CHAT_KEYS = ("conversation_id", "messages")
-
-
-def _store_tokens(tokens: Tokens) -> None:
-    st.session_state["tokens"] = tokens
+_CHAT_KEYS = ("conversation_id", "messages", "chat_documents", "chat_language")
 
 
 def get_client() -> APIClient:
-    return APIClient(tokens=st.session_state.get("tokens"), on_tokens_refreshed=_store_tokens)
+    return APIClient(tokens=st.session_state.get("tokens"))
 
 
 def is_authenticated() -> bool:
@@ -47,6 +43,16 @@ def logout() -> None:
     with contextlib.suppress(APIError):  # the local session is cleared regardless
         get_client().logout()
     clear_session()
+
+
+def has_ai_model() -> bool:
+    """``False`` when the server answers without an AI model (offline mode). Asked once per session."""
+    if "ai_provider" not in st.session_state:
+        try:
+            st.session_state["ai_provider"] = get_client().settings().get("llm_provider")
+        except APIError:
+            return True
+    return st.session_state["ai_provider"] != "heuristic"
 
 
 def current_user_id() -> str | None:

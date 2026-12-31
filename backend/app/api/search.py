@@ -10,7 +10,15 @@ from app.core.access import use_scope
 from app.core.dependencies import AccessScopeDep, ContainerDep, CurrentUserDep, RateLimit
 from app.graph.schema import ENTITY_TYPES
 from app.schemas.common import ERROR_RESPONSES
-from app.schemas.search import EntityDetail, EntityOut, GraphStats, SearchRequest, SearchResponse, SubgraphOut
+from app.schemas.search import (
+    ConnectionOut,
+    EntityDetail,
+    EntityOut,
+    GraphStats,
+    SearchRequest,
+    SearchResponse,
+    SubgraphOut,
+)
 from app.services.search_service import SearchService
 
 router = APIRouter(tags=["Search & Graph"], responses=ERROR_RESPONSES)
@@ -43,6 +51,18 @@ async def graph_entities(
 async def graph_entity(entity_id: str, user: CurrentUserDep, scope: AccessScopeDep, container: ContainerDep) -> EntityDetail:
     with use_scope(scope):
         return await SearchService(container).entity_detail(user.tenant, entity_id)
+
+
+@router.get("/graph/path", response_model=ConnectionOut, dependencies=[Depends(RateLimit("default"))],
+            summary="How two entities are connected")
+async def graph_path(
+    user: CurrentUserDep, scope: AccessScopeDep, container: ContainerDep,
+    source_id: Annotated[str, Query(min_length=1, max_length=100)], target_id: Annotated[str, Query(min_length=1, max_length=100)],
+    max_hops: Annotated[int, Query(ge=1, le=6, description="Longest chain to look for")] = 4,
+) -> ConnectionOut:
+    """The shortest chains of facts between two entities, each fact with the sentence that states it."""
+    with use_scope(scope):
+        return await SearchService(container).connection(user.tenant, source_id, target_id, max_hops)
 
 
 @router.get("/graph/subgraph", response_model=SubgraphOut, summary="Subgraph for visualisation")

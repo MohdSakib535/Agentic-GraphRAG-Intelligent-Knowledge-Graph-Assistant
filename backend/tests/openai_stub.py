@@ -38,13 +38,23 @@ def _embedding(text: str, dims: int) -> list[float]:
 
 
 def _question(prompt: str) -> str:
-    match = re.search(r"Question:\s*(.+)", prompt)
+    match = re.search(r"(?:Original q|\bQ)uestion:\s*(.+)", prompt)
     return match.group(1).strip() if match else prompt.strip()
+
+
+# What a real model would make of these questions (the stub cannot translate).
+TRANSLATIONS = {
+    "प्रोजेक्ट अल्फा को कौन मैनेज करता है?": "Who manages Project Alpha?",
+    "Project Alpha ko kaun sambhal raha hai aajkal?": "Who manages Project Alpha?",
+    "काफ्का क्या है?": "What is Kafka?",
+}
 
 
 def _structured(schema_name: str, prompt: str) -> dict[str, Any]:
     q = _question(prompt)
     if schema_name == "QueryAnalysis":
+        if "Write standalone_question in English" in prompt:
+            q = TRANSLATIONS.get(q, q)
         known = re.search(r"Entities found in the knowledge graph for this question: (.+)", prompt)
         linked = [LinkedEntity(id=n, name=n, type=t) for n, t in re.findall(r"([^,(]+?) \((\w+)\)", known.group(1))] if known else []
         strategy, intent, reasoning = choose_strategy(q, relation_hints(q), linked, expected_answer_type(q))
@@ -90,6 +100,11 @@ def _structured(schema_name: str, prompt: str) -> dict[str, Any]:
 
 def _grounded_answer(prompt: str) -> str:
     facts = re.findall(r"^- (.+?) \[(\d+)\]$", prompt, flags=re.M)
+    managed = [(m.group(1), m.group(2), idx) for text, idx in facts if (m := re.match(r"(.+) manages (.+)", text))]
+    if managed and "in Devanagari script" in prompt:
+        return " ".join(f"{t} को {s} संभालते हैं। [{idx}]" for s, t, idx in managed[:1])
+    if managed and "Write the answer in Hinglish" in prompt:
+        return " ".join(f"{t} ko {s} sambhalte hain. [{idx}]" for s, t, idx in managed[:1])
     if facts:
         return " ".join(f"{text}. [{idx}]" for text, idx in facts[:3])
     passage = re.search(r"^\[(\d+)\] \([^)]*\) (.+?[.!?])", prompt, flags=re.M)
@@ -122,7 +137,7 @@ def _bedrock_schema(body: dict[str, Any]) -> str | None:
 
 
 def create_stub_app(dims: int) -> FastAPI:
-    app = FastAPI()
+    app = FastAPI(telemetry={"auto_configure": False})  # never wait for an exporter when a test ends
     app.state.requests = []
 
     @app.post("/v1/embeddings")

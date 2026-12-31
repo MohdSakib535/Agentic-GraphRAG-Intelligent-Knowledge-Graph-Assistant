@@ -6,6 +6,8 @@ and relationship types/labels are only ever interpolated from whitelists.
 
 from __future__ import annotations
 
+from app.graph.schema import RelationType
+
 # ------------------------------------------------------------------ writes
 UPSERT_DOCUMENT = """
 MERGE (d:Document {id: $document_id})
@@ -137,9 +139,11 @@ LIMIT $limit
 # A chunk is visible when its document is not denied; an entity/relationship is visible when at
 # least one *visible* document supports it. Free text that may originate from a denied document
 # (evidence, descriptions, aliases) is withheld whenever any supporting document is denied.
-# Relationships an admin added by hand (``manual``) are visible tenant-wide.
+# Relationships an admin added by hand (``manual``) are visible tenant-wide, except when the question is limited to
+# chosen documents ($include_manual = false): no document states them.
 def _visible(var: str) -> str:
-    return f"(coalesce({var}.manual, false) OR any(d IN coalesce({var}.document_ids, []) WHERE NOT d IN $denied))"
+    return (f"(($include_manual AND coalesce({var}.manual, false)) "
+            f"OR any(d IN coalesce({var}.document_ids, []) WHERE NOT d IN $denied))")
 
 
 def _clean(var: str) -> str:
@@ -150,14 +154,24 @@ def _safe_chunk_ids(var: str) -> str:
     return f"[c IN coalesce({var}.chunk_ids, []) WHERE none(p IN $denied_prefixes WHERE c STARTS WITH p)]"
 
 
+def _rel_fields(s: str, r: str, t: str) -> dict[str, str]:
+    return {
+        "source": f"{s}.name", "source_type": f"{s}.type", "relationship": f"type({r})", "target": f"{t}.name",
+        "target_type": f"{t}.type", "evidence": f"CASE WHEN {_clean(r)} THEN {r}.evidence END",
+        "chunk_ids": _safe_chunk_ids(r),
+        "document_ids": f"[d IN coalesce({r}.document_ids, []) WHERE NOT d IN $denied]",
+        "source_id": f"{s}.id", "target_id": f"{t}.id", "manual": f"coalesce({r}.manual, false)",
+    }
+
+
 def _rel_columns(s: str = "s", r: str = "r", t: str = "t") -> str:
-    return (
-        f"{s}.name AS source, {s}.type AS source_type, type({r}) AS relationship, {t}.name AS target, "
-        f"{t}.type AS target_type, CASE WHEN {_clean(r)} THEN {r}.evidence END AS evidence, "
-        f"{_safe_chunk_ids(r)} AS chunk_ids, "
-        f"[d IN coalesce({r}.document_ids, []) WHERE NOT d IN $denied] AS document_ids, "
-        f"{s}.id AS source_id, {t}.id AS target_id, coalesce({r}.manual, false) AS manual"
-    )
+    return ", ".join(f"{expression} AS {name}" for name, expression in _rel_fields(s, r, t).items())
+
+
+def _rel_map(r: str) -> str:
+    """The same fields as one Cypher map, for relationships read off a path."""
+    fields = _rel_fields(f"startNode({r})", r, f"endNode({r})")
+    return "{" + ", ".join(f"{name}: {expression}" for name, expression in fields.items()) + "}"
 
 
 def _entity_columns(e: str = "e") -> str:
@@ -297,6 +311,57 @@ WITH startNode(r) AS s, r, endNode(r) AS t, hops
 RETURN {_rel_columns()}, hops
 """
 
+# Shortest connections between two entities, each one kept in order from the first entity to the second.
+_FACT_TYPES = "|".join(r.value for r in RelationType)  # never through chunks or documents
+CONNECTIONS = f"""
+MATCH (a:Entity {{id: $source_id, tenant_id: $tenant_id}}), (b:Entity {{id: $target_id, tenant_id: $tenant_id}})
+MATCH p = allShortestPaths((a)-[:{_FACT_TYPES}*..{{max_hops}}]-(b))
+WHERE all(n IN nodes(p) WHERE n.tenant_id = $tenant_id AND n:Entity)
+  AND all(x IN relationships(p) WHERE {_visible("x")})
+WITH p LIMIT $limit
+RETURN [n IN nodes(p) | {{id: n.id, name: n.name, type: n.type}}] AS nodes,
+       [r IN relationships(p) | {_rel_map("r")}] AS steps
+"""
+
+# What the visible graph can be asked about: for every relationship type and direction, the entities with the most
+# links of that kind (ties: the best connected entity first).
+QUESTION_TOPICS = f"""
+MATCH (s:Entity {{tenant_id: $tenant_id}})-[r]->(t:Entity {{tenant_id: $tenant_id}})
+WHERE type(r) IN $rel_types AND {REL_VISIBLE}
+UNWIND [{{anchor: s, side: 'source', other: t}}, {{anchor: t, side: 'target', other: s}}] AS x
+WITH x.anchor AS anchor, collect({{relationship: type(r), side: x.side, other: x.other}}) AS facts
+UNWIND facts AS f
+WITH anchor, size(facts) AS degree, f.relationship AS relationship, f.side AS side, f.other AS other
+WITH anchor, degree, relationship, side, other.type AS other_type, count(DISTINCT other) AS links
+ORDER BY links DESC, degree DESC, anchor.name ASC
+WITH relationship, side, anchor.type AS type, other_type, collect({{name: anchor.name, links: links}}) AS names
+RETURN relationship, side, type, other_type, names[..$per_kind] AS names
+"""
+
+# "Which people work on projects that use X?" - the technologies with the most people two steps away.
+TWO_STEP_TOPICS = f"""
+MATCH (p:Entity {{tenant_id: $tenant_id, type: 'Person'}})-[r1:WORKS_ON]->(j:Entity {{tenant_id: $tenant_id, type: 'Project'}})
+      -[r2:USES]->(t:Entity {{tenant_id: $tenant_id, type: 'Technology'}})
+WHERE {_visible("r1")} AND {_visible("r2")}
+WITH t.name AS name, count(DISTINCT p) AS links
+RETURN name, links ORDER BY links DESC, name ASC LIMIT $per_kind
+"""
+
+# Entities that a visible passage explains ("Kafka is a ..."), the best connected ones first. The passages decide, not the
+# stored description: that one is withheld as soon as a single hidden document mentions the entity.
+DEFINED_ENTITIES = f"""
+MATCH (e:Entity {{tenant_id: $tenant_id}})
+WHERE e.type IN $types AND {ENTITY_VISIBLE}
+OPTIONAL MATCH (e)-[r]-(:Entity {{tenant_id: $tenant_id}}) WHERE {REL_VISIBLE}
+WITH e, count(r) AS degree
+ORDER BY degree DESC, e.name ASC LIMIT 100
+WHERE EXISTS {{
+  MATCH (c:Chunk {{tenant_id: $tenant_id}})-[:MENTIONS]->(e)
+  WHERE NOT c.document_id IN $denied AND any(verb IN [' is a ', ' is an ', ' is the '] WHERE c.text CONTAINS e.name + verb)
+}}
+RETURN e.name AS name, e.type AS type LIMIT $limit
+"""
+
 # ------------------------------------------------------------ graph explorer
 GRAPH_STATS = f"""
 CALL () {{ MATCH (e:Entity {{tenant_id: $tenant_id}}) WHERE {ENTITY_VISIBLE} RETURN count(e) AS entities }}
@@ -336,6 +401,18 @@ ORDER BY degree DESC, name ASC SKIP $offset LIMIT $limit
 ENTITY_BY_ID = f"""
 MATCH (e:Entity {{id: $entity_id, tenant_id: $tenant_id}}) WHERE {ENTITY_VISIBLE}
 {_ENTITY_DETAIL}
+"""
+
+# One indexed passage of a document plus the ids of its neighbours. Without a chunk id: the first passage.
+PASSAGE = """
+MATCH (c:Chunk {tenant_id: $tenant_id, document_id: $document_id})
+WHERE NOT c.document_id IN $denied AND ($chunk_id IS NULL OR c.id = $chunk_id)
+WITH c ORDER BY c.chunk_index ASC LIMIT 1
+OPTIONAL MATCH (before:Chunk {tenant_id: $tenant_id, document_id: $document_id, chunk_index: c.chunk_index - 1})
+OPTIONAL MATCH (after:Chunk {tenant_id: $tenant_id, document_id: $document_id, chunk_index: c.chunk_index + 1})
+RETURN c.id AS chunk_id, c.document_id AS document_id, c.source_filename AS source_filename,
+       c.page_number AS page_number, c.section AS section, c.text AS text,
+       coalesce(c.content_type, 'text') AS content_type, before.id AS previous_id, after.id AS next_id
 """
 
 ENTITY_SOURCES = """

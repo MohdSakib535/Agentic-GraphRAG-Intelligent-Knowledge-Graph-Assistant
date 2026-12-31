@@ -1,4 +1,4 @@
-"""Knowledge-graph explorer: interactive visualisation, entity search, details and curation."""
+"""Knowledge-graph explorer: interactive visualisation, entity search, connections, details and curation."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ import pandas as pd
 import streamlit as st
 
 from components import ui
+from components.citations import render_source_list
+from components.connection import render_connection
 from components.graph import TYPE_COLORS, legend_html, render_graph
 from services.api_client import APIError
 from utils.session import handle_api_error, is_admin
@@ -30,17 +32,55 @@ ui.chips([
 ])
 
 
-def sources_html(sources: list[dict[str, Any]]) -> str:
-    items = []
-    for src in sources:
-        where = src.get("source_filename") or "document"
-        if src.get("page_number"):
-            where += f", page {src['page_number']}"
-        snippet = f"<p>{ui.esc(src['snippet'])}</p>" if src.get("snippet") else ""
-        items.append(f'<li><div class="ui-evid__head"><span>{ui.esc(where)}</span></div>{snippet}</li>')
-    return f'<ul class="ui-evid">{"".join(items)}</ul>'
+# ------------------------------------------------------------- two entities
+LISTED = 500  # the most entities a list shows; a bigger graph gets a search field as well
 
 
+def pick_one(title: str, key: str, entities: list[dict[str, Any]]) -> dict[str, Any] | None:
+    if stats["entities"] > LISTED:
+        name = st.text_input(f"Search {title.lower()}", key=f"{key}-search", placeholder="Type a name", icon=":material/search:")
+        entities = client.graph_entities(q=name, limit=LISTED) if name else entities
+    by_id = {e["id"]: e for e in entities}
+    chosen = st.selectbox(title, list(by_id), index=None, key=key, placeholder="Choose a name", filter_mode="contains",
+                          format_func=lambda i: f"{by_id[i]['name']} ({by_id[i]['type']})" if i in by_id else i)
+    return by_id.get(chosen)
+
+
+def connection_view() -> None:
+    try:
+        entities = client.graph_entities(limit=LISTED)
+        with st.container(border=True):
+            first_column, second_column, steps_column = st.columns([2, 2, 1.3], gap="medium")
+            with first_column:
+                first = pick_one("First name", "connect-first", entities)
+            with second_column:
+                second = pick_one("Second name", "connect-second", entities)
+            with steps_column:
+                max_hops = st.slider("Longest chain", 1, 6, 4, key="connect-hops",
+                                     help="How many facts may lie between the two. “Rahul manages Project Alpha, which "
+                                          "uses Kafka” is a chain of 2.")
+        if first is None or second is None:
+            ui.empty_state("route", "How are these two connected?",
+                           "Choose two names, for example a person and a technology. You will see the shortest chain of "
+                           "facts between them, with the sentences that state it.")
+        elif first["id"] == second["id"]:
+            st.info("Choose two different names.")
+        else:
+            with st.spinner("Looking for the shortest connection…"):
+                result = client.graph_connection(first["id"], second["id"], max_hops)
+            render_connection(result)
+    except APIError as exc:
+        handle_api_error(exc)
+
+
+VIEWS = {"explore": ":material/hub: Explore the graph", "connect": ":material/route: How are two connected?"}
+if stats["entities"] > 1 and st.segmented_control(
+        "View", list(VIEWS), default="explore", required=True, key="graph-view", format_func=lambda key: VIEWS[key],
+        label_visibility="collapsed") == "connect":
+    connection_view()
+    st.stop()
+
+# ------------------------------------------------------------------ explore
 controls, canvas = st.columns([1, 2.4], gap="medium")
 with controls, st.container(border=True):
     ui.label("Find an entity")
@@ -68,7 +108,7 @@ with canvas, st.container(border=True):
         st.stop()
     if sub["nodes"]:
         st.html(legend_html(sub["nodes"]))
-        render_graph(sub["nodes"], sub["edges"], highlight=selected["id"] if selected else None)
+        render_graph(sub["nodes"], sub["edges"], highlight={selected["id"]} if selected else frozenset())
         st.caption("Click a node to highlight its neighbours · scroll to zoom · drag to rearrange · hover for details.")
     else:
         ui.empty_state("hub", "No graph data yet",
@@ -108,7 +148,7 @@ if selected:
         with right:
             st.markdown("**Source documents**")
             if detail["sources"]:
-                st.html(sources_html(detail["sources"]))
+                render_source_list(detail["sources"], marks=(ent["name"], *(ent.get("aliases") or [])), key=ent["id"])
             else:
                 st.caption("No source documents recorded.")
 

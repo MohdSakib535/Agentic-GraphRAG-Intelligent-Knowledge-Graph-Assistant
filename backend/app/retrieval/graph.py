@@ -23,7 +23,13 @@ from app.graph.repository import GraphReader
 from app.graph.schema import ENTITY_TYPES, RELATION_CONSTRAINTS
 from app.graph.text2cypher import Text2Cypher
 from app.ingestion.entity_resolver import canonical_key
-from app.retrieval.query_parsing import expected_answer_type, intermediate_type, primary_relation, relation_hints
+from app.retrieval.query_parsing import (
+    asked_side,
+    expected_answer_type,
+    intermediate_type,
+    primary_relation,
+    relation_hints,
+)
 from app.retrieval.types import LinkedEntity, RetrievalResult
 from app.schemas.search import GraphFact
 from app.utils.text import STOPWORDS, normalize_name
@@ -162,7 +168,7 @@ class GraphRetriever:
                     frontier = ({r["source_id"] for r in expansion} | {r["target_id"] for r in expansion}) - seen
             candidates, intermediates = self._answer_candidates(
                 list(facts.values()), answer_type, linked, result.bridges, primary_relation(question), hints,
-                intermediate_type(question, [e.name for e in linked], answer_type),
+                intermediate_type(question, [e.name for e in linked], answer_type), asked_side(question),
             )
             result.answer_candidates = candidates
             result.bridges = result.bridges + intermediates
@@ -184,8 +190,12 @@ class GraphRetriever:
     def _answer_candidates(
         facts: list[GraphFact], answer_type: str | None, anchors: list[LinkedEntity], bridges: list[LinkedEntity],
         answer_rel: str | None = None, hints: list[str] | None = None, via_type: str | None = None,
+        side: tuple[str, str] | None = None,
     ) -> tuple[list[LinkedEntity], list[LinkedEntity]]:
-        """Return (answer candidates, intermediate entities used to reach them)."""
+        """Return (answer candidates, intermediate entities used to reach them).
+
+        ``side`` keeps the two ends of a fact apart: who Amit reports to is not who reports to Amit.
+        """
         if not answer_type:
             return [], []
         hints = hints or []
@@ -206,6 +216,8 @@ class GraphRetriever:
                     if other not in nodes or name in anchor_names or name in nodes:
                         continue
                     if (want and etype != want) or (exclude and etype == exclude):
+                        continue
+                    if side and f.relationship == side[0] and name != getattr(f, side[1]):
                         continue
                     if name not in out or out[name][0] < f.score:
                         out[name] = (f.score, etype)

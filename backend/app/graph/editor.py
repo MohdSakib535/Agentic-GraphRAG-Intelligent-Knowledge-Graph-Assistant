@@ -112,9 +112,9 @@ RETURN s.name AS source, s.type AS source_type, type(r) AS relationship, t.name 
 """
 
 DELETE_RELATIONSHIP = """
-MATCH (:Entity {id: $source_id, tenant_id: $tenant_id})-[r:{rel}]->(:Entity {id: $target_id, tenant_id: $tenant_id})
+MATCH (s:Entity {id: $source_id, tenant_id: $tenant_id})-[r:{rel}]->(t:Entity {id: $target_id, tenant_id: $tenant_id})
 DELETE r
-RETURN count(*) AS deleted
+RETURN s.name AS source, t.name AS target
 """
 
 
@@ -240,14 +240,16 @@ class GraphEditor:
 
         return await self._tx(work)
 
-    async def delete_relationship(self, tenant_id: str, source_id: str, rel_type: str, target_id: str) -> None:
+    async def delete_relationship(self, tenant_id: str, source_id: str, rel_type: str, target_id: str) -> dict[str, Any]:
+        """Returns the names of the two entities it connected."""
         tenant_id = _require_tenant(tenant_id)
         rel = safe_rel_type(rel_type)
 
-        async def work(tx: AsyncManagedTransaction) -> int:
-            rows = await self._rows(tx, DELETE_RELATIONSHIP.replace("{rel}", rel), tenant_id=tenant_id,
+        async def work(tx: AsyncManagedTransaction) -> list[dict[str, Any]]:
+            return await self._rows(tx, DELETE_RELATIONSHIP.replace("{rel}", rel), tenant_id=tenant_id,
                                     source_id=source_id, target_id=target_id)
-            return rows[0]["deleted"] if rows else 0
 
-        if not await self._tx(work):
+        rows = await self._tx(work)
+        if not rows:
             raise NotFoundError("Relationship not found", code="RELATIONSHIP_NOT_FOUND")
+        return rows[0]

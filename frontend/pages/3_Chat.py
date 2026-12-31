@@ -1,4 +1,4 @@
-"""Chat with the agent: live activity (SSE), numbered sources, evidence and trace."""
+"""Chat with the agent: live activity (SSE), sources that open the document, evidence and trace."""
 
 from __future__ import annotations
 
@@ -13,26 +13,24 @@ from components.chat import (
     format_latency,
     render_assistant_result,
     render_feedback,
+    render_scope,
     render_stored_message,
 )
 from services.api_client import APIError
 from utils.session import handle_api_error
 
-INTRO = "Ask in plain language. The agent picks vector, graph or hybrid search and cites its sources."
-SUGGESTIONS = (
-    "What is Kafka?",
-    "Who manages Project Alpha?",
-    "Which developers work on Kafka projects managed by Rahul?",
-)
+INTRO = ("Ask in English, Hindi or Hinglish. The agent picks vector, graph or hybrid search and cites its sources: "
+         "click one to open the document.")
 
 client = ui.page_setup("Chat", icon_name="chat", narrow=True, header=False)
 conversation_id = st.session_state.get("conversation_id")
 
 try:
     conversations = client.conversations()
+    documents = client.processed_documents()
 except APIError as exc:
     handle_api_error(exc)
-    conversations = []
+    conversations, documents = [], []
 
 
 active = next((c for c in conversations if c["id"] == conversation_id), None)
@@ -91,7 +89,8 @@ with st.sidebar:
                                   done="Chat deleted.")
 
 # --------------------------------------------------------------------- page
-ui.page_header("Chat", "chat", (active or {}).get("title") or INTRO)
+ui.page_header("Chat", "chat", ui.md((active or {}).get("title")) or INTRO)
+chosen, language = render_scope(documents) if documents else ([], "auto")
 
 if st.session_state.get("messages") is None and conversation_id:
     try:
@@ -107,23 +106,37 @@ queued = st.session_state.pop("queued_prompt", None)  # set by a suggestion clic
 prompt = st.chat_input("Ask about your knowledge base…", max_chars=4000) or queued
 
 if not messages and not prompt:
-    ui.empty_state("hub", "What would you like to know?",
-                   "Answers come from your documents and knowledge graph, with numbered sources you can check.")
-    if picked := ui.suggestions(SUGGESTIONS, key="try"):
-        st.session_state["queued_prompt"] = picked
-        st.rerun()
-    st.caption("After the first answer, try a follow-up such as “What technologies does that project use?” "
-               "The agent remembers the conversation.")
+    if documents:
+        ui.empty_state("hub", "What would you like to know?",
+                       "Answers come from the documents you chose, with numbered sources you can open." if chosen else
+                       "Answers come from your documents and knowledge graph, with numbered sources you can open.")
+        try:
+            questions = client.suggested_questions("en" if language == "auto" else language, chosen)
+        except APIError:
+            questions = []  # only a help to get started
+        if picked := ui.suggestions(questions, key="try"):
+            st.session_state["queued_prompt"] = picked
+            st.rerun()
+        st.caption("After the first answer, try a follow-up such as “What technologies does that project use?” "
+                   "The agent remembers the conversation.")
+    else:
+        ui.empty_state("upload_file", "Add your first document",
+                       "Answers come from your own documents. As soon as one is processed, you can ask about it here.")
+        with st.container(horizontal=True, horizontal_alignment="center"):
+            st.page_link("pages/2_Documents.py", label="Go to Documents", icon=":material/arrow_forward:")
 
+question = ""
 for msg in messages:
+    if msg["role"] == "user":
+        question = msg["stored"]["content"] if "stored" in msg else msg["content"]
     if "stored" in msg:
-        render_stored_message(msg["stored"])
+        render_stored_message(msg["stored"], question)
     elif msg["role"] == "user":
         with chat_message("user"):
             st.markdown(msg["content"])
     else:
         with chat_message("assistant"):
-            render_assistant_result(msg["result"])
+            render_assistant_result(msg["result"], question=question)
             render_feedback(msg["result"].get("message_id"))
 
 if prompt:
@@ -137,7 +150,7 @@ if prompt:
                 status = st.status("Analyzing your question…", expanded=True)
                 answer_box = st.empty()
                 tokens: list[str] = []
-                for event in client.chat_stream(prompt, conversation_id):
+                for event in client.chat_stream(prompt, conversation_id, chosen, language):
                     name, data = event["event"], event["data"]
                     if name == "token":
                         tokens.append(data.get("text", ""))
@@ -165,12 +178,12 @@ if prompt:
                     status.update(label="Something went wrong", state="error")
             else:
                 with st.spinner("The agent is working… (analyze → retrieve → grade → answer → verify)"):
-                    result = client.chat(prompt, conversation_id)
+                    result = client.chat(prompt, conversation_id, chosen, language)
                 st.markdown(result["answer"])
         except APIError as exc:
             handle_api_error(exc)
         if result:
-            render_assistant_result(result, show_answer=False)
+            render_assistant_result(result, show_answer=False, question=prompt)
             render_feedback(result.get("message_id"))
             st.session_state["conversation_id"] = result["conversation_id"]
             st.session_state.pop("export", None)

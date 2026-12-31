@@ -23,15 +23,11 @@ from app.agents.nodes.common import (
     public_sources,
     step,
 )
-from app.agents.state import INSUFFICIENT_EVIDENCE_ANSWER
+from app.agents.phrases import ANSWER_RULES, direct_answer, insufficient_answer, is_insufficient
 from app.core.errors import AppError
 from app.llm.client import to_messages
 from app.llm.safety import UNTRUSTED_DATA_RULE, fence
 
-DIRECT_ANSWER = (
-    "Hi! I'm your knowledge-graph assistant. Ask me about the people, projects, technologies and documents "
-    "in your uploaded knowledge base - for example \"Who manages Project Alpha?\" or \"What is Kafka?\"."
-)
 _INSUFFICIENT_SENTINEL = "INSUFFICIENT_EVIDENCE"
 
 _SYSTEM = f"""You are an enterprise knowledge assistant. Answer ONLY from the numbered evidence provided.
@@ -63,31 +59,36 @@ def make_generate_answer(deps: AgentDeps) -> Any:
     async def generate_answer(state: dict[str, Any], config: RunnableConfig) -> dict[str, Any]:
         started = time.perf_counter()
         regen = state.get("regeneration_count", 0)
+        language = state.get("language") or "en"
+        checked = ""  # the English twin of a template answer: the words the verifier can compare with the evidence
         emit("reasoning", {"message": "Generating answer..." if not regen else "Regenerating a stricter answer..."})
         if state.get("retrieval_strategy") == "DIRECT":
-            answer, sources, evidence = DIRECT_ANSWER, [], None
+            answer, sources, evidence = direct_answer(language), [], None
             method = "direct"
         else:
             evidence = await build_evidence(state, deps.reader)
             if not state.get("context_sufficient") or not evidence.sources:
-                answer, sources, method = INSUFFICIENT_EVIDENCE_ANSWER, [], "insufficient"
+                answer, sources, method = insufficient_answer(language), [], "insufficient"
             elif deps.llm is not None:
-                answer, method = await _llm_answer(deps, state, evidence, regen > 0), "llm"
+                answer, method = await _llm_answer(deps, state, evidence, regen > 0, language), "llm"
             else:
-                answer, method = _heuristic(state, evidence, strict=regen > 0), "heuristic"
+                answer, method = _heuristic(state, evidence, regen > 0, language), "heuristic"
+                if language != "en":
+                    checked = _heuristic(state, evidence, regen > 0, "en")
                 for token in answer.split(" "):
                     emit("token", {"text": token + " "})
             if answer.strip().startswith(_INSUFFICIENT_SENTINEL) or not answer.strip():
-                answer, method = INSUFFICIENT_EVIDENCE_ANSWER, f"{method}:insufficient"
-            if answer == INSUFFICIENT_EVIDENCE_ANSWER:
+                answer, method = insufficient_answer(language), f"{method}:insufficient"
+            if is_insufficient(answer):
                 sources = []
             else:
-                cited = cited_indices(answer)
-                sources = public_sources(evidence, cited or None)
+                question = state.get("standalone_question") or state["question"]
+                sources = public_sources(evidence, cited_indices(answer) or None, checked or answer, question)
                 for src in sources:
                     emit("citation", src)
         return {
             "answer": answer,
+            "checked_answer": checked,
             "sources": sources,
             "evidence": asdict(evidence) if evidence is not None else {},
             "trace": step(state, "generate_answer", started, method=method, citations=len(sources),
@@ -97,22 +98,22 @@ def make_generate_answer(deps: AgentDeps) -> Any:
     return generate_answer
 
 
-def _heuristic(state: dict[str, Any], evidence: Evidence, strict: bool) -> str:
-    answer = heuristic_answer(state, evidence)
+def _heuristic(state: dict[str, Any], evidence: Evidence, strict: bool, language: str) -> str:
+    answer = heuristic_answer(state, evidence, language)
     if strict and answer:
         # Keep only lines that carry a citation (drop connective/summary text).
         answer = "\n".join(line for line in answer.split("\n") if "[" in line or not line.strip()).strip()
     return answer
 
 
-async def _llm_answer(deps: AgentDeps, state: dict[str, Any], evidence: Evidence, strict: bool) -> str:
+async def _llm_answer(deps: AgentDeps, state: dict[str, Any], evidence: Evidence, strict: bool, language: str) -> str:
     unsupported = (state.get("verification") or {}).get("unsupported_claims") or []
-    messages = to_messages(_SYSTEM, _user_prompt(state, evidence, strict, unsupported))
+    messages = to_messages(_SYSTEM + ANSWER_RULES.get(language, ""), _user_prompt(state, evidence, strict, unsupported))
     parts: list[str] = []
     try:
         async for token in deps.llm.astream_text(messages, task="generate_answer"):  # type: ignore[union-attr]
             parts.append(token)
             emit("token", {"text": token})
     except AppError:
-        return INSUFFICIENT_EVIDENCE_ANSWER
+        return insufficient_answer(language)
     return "".join(parts).strip()

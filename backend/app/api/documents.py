@@ -5,8 +5,10 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Path, Query, Response, UploadFile, status
+from fastapi.responses import FileResponse
 
+from app.core.access import use_scope
 from app.core.dependencies import (
     AccessScopeDep,
     AdminDep,
@@ -16,7 +18,7 @@ from app.core.dependencies import (
     RateLimit,
     SettingsDep,
 )
-from app.core.errors import ValidationFailed
+from app.core.errors import NotFoundError, ValidationFailed
 from app.ingestion.loader import read_limited, validate_upload
 from app.schemas.common import ERROR_RESPONSES, Page
 from app.schemas.document import (
@@ -26,12 +28,20 @@ from app.schemas.document import (
     DocumentStats,
     DocumentStatusOut,
     JobOut,
+    PageImageRequest,
+    PassageOut,
     UploadResponse,
 )
 from app.services import quotas
 from app.services.document_service import DocumentService
 
 router = APIRouter(prefix="/documents", tags=["Documents"], responses=ERROR_RESPONSES)
+MEDIA_TYPES = {
+    "pdf": "application/pdf",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "txt": "text/plain; charset=utf-8",
+    "md": "text/markdown; charset=utf-8",
+}
 
 
 def _parse_groups(raw: str | None) -> list[str]:
@@ -94,6 +104,49 @@ async def document_status(document_id: uuid.UUID, user: CurrentUserDep, scope: A
     job = await service.latest_job(user.tenant_id, document_id)
     return DocumentStatusOut(document_id=document.id, status=document.status,
                              job=JobOut.model_validate(job) if job else None)
+
+
+@router.get("/{document_id}/file", summary="Download the original file", response_class=FileResponse,
+            dependencies=[Depends(RateLimit("default"))],
+            responses={200: {"content": {"application/octet-stream": {}}, "description": "The file as it was uploaded"}})
+async def download_document(document_id: uuid.UUID, user: CurrentUserDep, scope: AccessScopeDep, db: DBSession,
+                            settings: SettingsDep) -> FileResponse:
+    """Anyone who can see the document can download it. Always sent as an attachment, and recorded in the activity log."""
+    document, path = await DocumentService(db, settings).download(user.tenant_id, user.id, document_id, scope)
+    return FileResponse(path, filename=document.filename,
+                        media_type=MEDIA_TYPES.get(document.file_type, "application/octet-stream"))
+
+
+@router.post("/{document_id}/pages/{page}/image", summary="A PDF page as a picture, with cited sentences marked",
+             response_class=Response, dependencies=[Depends(RateLimit("default"))],
+             responses={200: {"content": {"image/png": {}}, "description":
+                              "PNG. `X-Page-Count`: pages in the document; `X-Passage-Marked`: whether a sentence was found"}})
+async def document_page_image(document_id: uuid.UUID, page: Annotated[int, Path(ge=1, le=100_000)],
+                              body: PageImageRequest, user: CurrentUserDep, scope: AccessScopeDep, db: DBSession,
+                              settings: SettingsDep, container: ContainerDep) -> Response:
+    """The sentences to mark travel in the body, so that document text never ends up in an address or an access log.
+    The stored file is not changed."""
+    document, path = await DocumentService(db, settings).original(user.tenant_id, document_id, scope)
+    if document.file_type != "pdf":
+        raise ValidationFailed("Only PDF documents have pages to show", code="NOT_A_PDF")
+    picture = await container.pages.draw(path, page, body.highlight, body.width)
+    return Response(picture.png, media_type="image/png",
+                    headers={"X-Page-Count": str(picture.page_count), "X-Passage-Marked": str(picture.marked).lower()})
+
+
+@router.get("/{document_id}/passage", response_model=PassageOut, summary="One indexed passage of a document")
+async def document_passage(document_id: uuid.UUID, user: CurrentUserDep, scope: AccessScopeDep, db: DBSession,
+                           settings: SettingsDep, container: ContainerDep,
+                           chunk_id: Annotated[str | None, Query(max_length=80, description="As given in a citation; "
+                                                                 "omit for the first passage")] = None) -> PassageOut:
+    """The text a citation points at, for documents without pages (Word, text, Markdown)."""
+    await DocumentService(db, settings).get(user.tenant_id, document_id, scope)
+    with use_scope(scope):
+        row = await container.reader.passage(user.tenant, str(document_id), chunk_id)
+    if row is None:
+        raise NotFoundError("This passage is no longer in the document. It may have been processed again since",
+                            code="PASSAGE_NOT_FOUND")
+    return PassageOut.model_validate(row)
 
 
 @router.put("/{document_id}/access", response_model=DocumentOut, summary="Set document access groups (admin)")

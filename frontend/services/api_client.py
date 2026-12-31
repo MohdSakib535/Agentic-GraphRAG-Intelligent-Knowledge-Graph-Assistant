@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+import threading
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -22,8 +23,22 @@ PUBLIC_API_URL = os.getenv("PUBLIC_API_URL", "http://localhost:8000/api/v1").rst
 
 @dataclass
 class Tokens:
+    """The tokens of one signed-in session, shared by all of its clients.
+
+    A refresh token works only once: using it again ends the session. So a new pair is written into this object, where
+    every client finds it, and only one of them fetches it (a download runs in a thread of its own).
+    """
+
     access_token: str
     refresh_token: str
+    lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
+
+
+@dataclass(frozen=True)
+class PagePicture:
+    png: bytes
+    page_count: int
+    marked: bool  # at least one of the sentences to mark was found on the page
 
 
 class APIError(Exception):
@@ -44,17 +59,19 @@ class APIClient:
         self,
         base_url: str = DEFAULT_BASE_URL,
         tokens: Tokens | None = None,
-        on_tokens_refreshed: Callable[[Tokens], None] | None = None,
         timeout: float = 120.0,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.tokens = tokens
-        self.on_tokens_refreshed = on_tokens_refreshed
         self.timeout = timeout
 
     # ----------------------------------------------------------------- core
-    def _headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.tokens.access_token}"} if self.tokens else {}
+    def _access_token(self) -> str | None:
+        return self.tokens.access_token if self.tokens else None
+
+    @staticmethod
+    def _headers(access_token: str | None) -> dict[str, str]:
+        return {"Authorization": f"Bearer {access_token}"} if access_token else {}
 
     @staticmethod
     def _raise(response: httpx.Response) -> None:
@@ -67,12 +84,13 @@ class APIClient:
             raise APIError(response.status_code, "HTTP_ERROR", response.text[:300]) from None
 
     def _send(self, method: str, path: str, *, retry: bool = True, **kwargs: Any) -> httpx.Response:
+        token = self._access_token()
         try:
             with httpx.Client(timeout=self.timeout) as client:
-                response = client.request(method, f"{self.base_url}{path}", headers=self._headers(), **kwargs)
+                response = client.request(method, f"{self.base_url}{path}", headers=self._headers(token), **kwargs)
         except httpx.HTTPError as exc:
             raise APIError(503, "BACKEND_UNREACHABLE", f"Cannot reach the API: {type(exc).__name__}") from exc
-        if response.status_code == 401 and retry and self.tokens and self._try_refresh():
+        if response.status_code == 401 and retry and self._try_refresh(token):
             return self._send(method, path, retry=False, **kwargs)
         if response.status_code >= 400:
             self._raise(response)
@@ -84,20 +102,23 @@ class APIClient:
             return None
         return response.json()
 
-    def _try_refresh(self) -> bool:
+    def _try_refresh(self, rejected: str | None) -> bool:
+        """Get new tokens after the access token ``rejected`` was turned down."""
         if not self.tokens:
             return False
-        try:
-            with httpx.Client(timeout=self.timeout) as client:
-                response = client.post(f"{self.base_url}/auth/refresh", json={"refresh_token": self.tokens.refresh_token})
-        except httpx.HTTPError:
-            return False
-        if response.status_code != 200:
-            return False
-        data = response.json()
-        self.tokens = Tokens(data["access_token"], data["refresh_token"])
-        if self.on_tokens_refreshed:
-            self.on_tokens_refreshed(self.tokens)
+        with self.tokens.lock:
+            if self.tokens.access_token != rejected:
+                return True  # another request of this session has done it in the meantime
+            try:
+                with httpx.Client(timeout=self.timeout) as client:
+                    response = client.post(f"{self.base_url}/auth/refresh",
+                                           json={"refresh_token": self.tokens.refresh_token})
+            except httpx.HTTPError:
+                return False
+            if response.status_code != 200:
+                return False
+            data = response.json()
+            self.tokens.access_token, self.tokens.refresh_token = data["access_token"], data["refresh_token"]
         return True
 
     # ----------------------------------------------------------------- auth
@@ -175,6 +196,16 @@ class APIClient:
             params["status"] = status
         return self._request("GET", "/documents", params=params)
 
+    def processed_documents(self, at_most: int = 1000) -> list[dict[str, Any]]:
+        """The documents that can be asked about, newest first."""
+        found: list[dict[str, Any]] = []
+        while len(found) < at_most:
+            page = self.list_documents(limit=200, offset=len(found), status="completed")
+            found += page["items"]
+            if not page["items"] or len(found) >= page["total"]:
+                break
+        return found
+
     def document(self, document_id: str) -> dict[str, Any]:
         return self._request("GET", f"/documents/{document_id}")
 
@@ -190,23 +221,45 @@ class APIClient:
     def document_stats(self) -> dict[str, Any]:
         return self._request("GET", "/documents/stats")
 
-    # ----------------------------------------------------------------- chat
-    def chat(self, message: str, conversation_id: str | None = None) -> dict[str, Any]:
-        body: dict[str, Any] = {"message": message}
-        if conversation_id:
-            body["conversation_id"] = conversation_id
-        return self._request("POST", "/chat", json=body)
+    def document_file(self, document_id: str) -> bytes:
+        """The original file, as it was uploaded."""
+        return self._send("GET", f"/documents/{document_id}/file").content
 
-    def chat_stream(self, message: str, conversation_id: str | None = None, _retry: bool = True) -> Iterator[dict[str, Any]]:
-        """Yield ``{"event": name, "data": dict}`` items parsed from the SSE stream."""
-        body: dict[str, Any] = {"message": message}
+    def page_picture(self, document_id: str, page: int, highlight: list[str], width: int = 1400) -> PagePicture:
+        """A page of a PDF as a picture, with the given sentences marked."""
+        response = self._send("POST", f"/documents/{document_id}/pages/{page}/image",
+                              json={"highlight": [text[:1000] for text in highlight[:5]], "width": width})
+        return PagePicture(response.content, int(response.headers.get("X-Page-Count", page)),
+                           response.headers.get("X-Passage-Marked") == "true")
+
+    def passage(self, document_id: str, chunk_id: str | None = None) -> dict[str, Any]:
+        """One passage of a document and the ids of its neighbours; the first one without ``chunk_id``."""
+        return self._request("GET", f"/documents/{document_id}/passage", params={"chunk_id": chunk_id} if chunk_id else None)
+
+    # ----------------------------------------------------------------- chat
+    @staticmethod
+    def _question(message: str, conversation_id: str | None, document_ids: list[str] | None, language: str) -> dict[str, Any]:
+        body: dict[str, Any] = {"message": message, "language": language}
         if conversation_id:
             body["conversation_id"] = conversation_id
+        if document_ids:
+            body["document_ids"] = document_ids
+        return body
+
+    def chat(self, message: str, conversation_id: str | None = None, document_ids: list[str] | None = None,
+             language: str = "auto") -> dict[str, Any]:
+        """Ask a question; ``document_ids`` limits the answer to these documents."""
+        return self._request("POST", "/chat", json=self._question(message, conversation_id, document_ids, language))
+
+    def chat_stream(self, message: str, conversation_id: str | None = None, document_ids: list[str] | None = None,
+                    language: str = "auto", _retry: bool = True) -> Iterator[dict[str, Any]]:
+        """Yield ``{"event": name, "data": dict}`` items parsed from the SSE stream."""
+        body, token = self._question(message, conversation_id, document_ids, language), self._access_token()
         try:
             with httpx.Client(timeout=httpx.Timeout(self.timeout, read=None)) as client:
-                with client.stream("POST", f"{self.base_url}/chat/stream", json=body, headers=self._headers()) as response:
-                    if response.status_code == 401 and _retry and self._try_refresh():
-                        yield from self.chat_stream(message, conversation_id, _retry=False)
+                with client.stream("POST", f"{self.base_url}/chat/stream", json=body, headers=self._headers(token)) as response:
+                    if response.status_code == 401 and _retry and self._try_refresh(token):
+                        yield from self.chat_stream(message, conversation_id, document_ids, language, _retry=False)
                         return
                     if response.status_code >= 400:
                         response.read()
@@ -230,6 +283,13 @@ class APIClient:
                             data_lines.append(line[5:].lstrip())
         except httpx.HTTPError as exc:
             raise APIError(503, "BACKEND_UNREACHABLE", f"Streaming connection failed: {type(exc).__name__}") from exc
+
+    def suggested_questions(self, language: str = "en", document_ids: list[str] | None = None, limit: int = 4) -> list[str]:
+        """Questions that my documents can answer; empty while there is nothing to ask about."""
+        params: dict[str, Any] = {"language": language, "limit": limit}
+        if document_ids:
+            params["document_ids"] = document_ids
+        return self._request("GET", "/chat/suggestions", params=params)["questions"]
 
     def conversations(self) -> list[dict[str, Any]]:
         return self._request("GET", "/chat/conversations")
@@ -315,6 +375,11 @@ class APIClient:
             params["types"] = types
         return self._request("GET", "/graph/subgraph", params=params)
 
+    def graph_connection(self, source_id: str, target_id: str, max_hops: int = 4) -> dict[str, Any]:
+        """The shortest chains of facts between two entities."""
+        return self._request("GET", "/graph/path", params={"source_id": source_id, "target_id": target_id,
+                                                           "max_hops": max_hops})
+
     # ------------------------------------------------- graph curation (admin)
     def update_entity(self, entity_id: str, **changes: Any) -> dict[str, Any]:
         return self._request("PATCH", f"/graph/entities/{entity_id}", json=changes)
@@ -353,6 +418,12 @@ class APIClient:
 
     def evaluation_dataset(self) -> dict[str, Any]:
         return self._request("GET", "/evaluation/dataset")
+
+    # ------------------------------------------------------- activity (admin)
+    def activity(self, category: str | None = None, user_id: str | None = None, since: str | None = None,
+                 limit: int = 50, offset: int = 0) -> dict[str, Any]:
+        params = {"category": category, "user_id": user_id, "since": since, "limit": limit, "offset": offset}
+        return self._request("GET", "/activity", params={k: v for k, v in params.items() if v is not None})
 
     # --------------------------------------------------------------- system
     def settings(self) -> dict[str, Any]:

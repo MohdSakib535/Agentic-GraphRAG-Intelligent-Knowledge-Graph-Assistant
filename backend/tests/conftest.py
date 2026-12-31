@@ -7,6 +7,7 @@ repository interface, and the real retrievers and LangGraph agent run on top.
 
 from __future__ import annotations
 
+import itertools
 import os
 import sys
 import uuid
@@ -106,6 +107,11 @@ def stub_server():
         yield server
 
 
+# langchain-openai shares one HTTP client per (URL, timeout), and a client only works in the event loop it was first used
+# in. Every test has its own loop, so every test gets its own timeout.
+_llm_timeouts = itertools.count(20)
+
+
 @pytest.fixture
 def stub_llm(stub_server, test_settings):
     from pydantic import SecretStr
@@ -116,5 +122,6 @@ def stub_llm(stub_server, test_settings):
         os.environ.pop(var, None)
     os.environ["NO_PROXY"] = "127.0.0.1,localhost"
     settings = test_settings.model_copy(update={"llm_provider": "openai", "openai_api_key": SecretStr("sk-stub"),
-                                                "openai_base_url": stub_server.base_url, "llm_timeout_seconds": 20})
+                                                "openai_base_url": stub_server.base_url,
+                                                "llm_timeout_seconds": next(_llm_timeouts)})
     return LLMClient(settings)

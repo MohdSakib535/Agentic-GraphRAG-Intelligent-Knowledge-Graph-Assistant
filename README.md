@@ -38,7 +38,8 @@
 Agentic GraphRAG is a self-hosted knowledge graph assistant for your own documents. Upload PDF, Word, text or Markdown
 files, and it builds a Neo4j knowledge graph and a vector index from them. When you ask a question, a LangGraph agent
 decides how to search, checks whether the evidence is good enough, searches again if it is not, and answers with
-numbered sources. If your documents do not contain the answer, it says so instead of guessing.
+numbered sources. Click a source, and the document opens at that page with the sentence marked. If your documents do not
+contain the answer, it says so instead of guessing. You can ask in English, Hindi or Hinglish.
 
 It starts with one `docker compose up`, and it also runs without an API key.
 
@@ -159,7 +160,8 @@ of people.
 <p align="center">
   <img src="docs/images/documents.png" alt="Document list with four processed files, their chunks, entities, relationships and access groups, and the details of architecture.pdf" width="100%">
   <br>
-  <sub>What came out of each file. Only admins and the group <i>engineering</i> can see <code>architecture.pdf</code>.</sub>
+  <sub>What came out of each file. Only admins and the group <i>engineering</i> can see <code>architecture.pdf</code>.
+  <i>View</i> opens a document in the app, and <i>Download</i> saves the original.</sub>
 </p>
 
 > **Behind it:** Redis · Celery worker · Neo4j · PostgreSQL
@@ -178,11 +180,21 @@ See who works on what, and which project uses which technology. Search for an en
   <sub>The graph built from the four sample documents.</sub>
 </p>
 
+**How are two connected?** Choose two names, such as a person and a technology. You see the shortest chains of facts
+between them, each with the sentence that states it and a button that opens the document there.
+
+<p align="center">
+  <img src="docs/images/graph-connection.png" alt="Rahul and Kafka are connected in 2 steps: a drawing of the three shortest ways, and the first one in words with its two source sentences" width="100%">
+  <br>
+  <sub>Rahul and Kafka: three equally short ways, and the evidence for the first one.</sub>
+</p>
+
 <table>
 <tr>
 <td width="50%" valign="top">
 <img src="docs/images/entity-details.png" alt="Details of the entity Neo4j: its relationships, connected entities, and the passages that mention it" width="100%">
-<br><b>Every fact has a source.</b> The relationships of an entity, next to the passages that mention it.
+<br><b>Every fact has a source.</b> The relationships of an entity, next to the passages that mention it. A click opens
+the document at that place.
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/graph-curation.png" alt="Curate panel with tabs to edit, merge and delete entities and to change relationships" width="100%">
@@ -207,10 +219,32 @@ See who works on what, and which project uses which technology. Search for an en
 
 ### 4. Ask questions
 
-Each answer comes with numbered sources, as in the [first picture](#agentic-graphrag) on this page. Open *Evidence and
-reasoning* below an answer to see the graph facts, the text chunks and every step of the agent.
+Each answer comes with numbered sources, as in the [first picture](#agentic-graphrag) on this page. **Click a source to
+open the document.** A PDF opens at the cited page, a Word, text or Markdown file at the cited passage. Open *Evidence
+and reasoning* below an answer to see the graph facts, the text chunks and every step of the agent.
+
+<p align="center">
+  <img src="docs/images/source-page.png" alt="Page 2 of architecture.pdf opened from an answer about Kafka, with the two cited sentences marked in yellow" width="80%">
+  <br>
+  <sub>The source of an answer about Kafka. The sentences behind the answer are marked, and <i>Previous</i> and
+  <i>Next</i> turn the pages.</sub>
+</p>
 
 <table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/chat-suggestions.png" alt="Empty chat with four suggested questions, such as Who manages Project Alpha" width="100%">
+<br><b>It suggests questions.</b> They are built from facts in your own documents.
+<br><br>
+<img src="docs/images/chat-chosen-documents.png" alt="The question Who reports to Rahul, answered only from team-directory.md, which is chosen at the top of the chat" width="100%">
+<br><b>You choose what it answers from.</b> Pick one or more documents at the top, and the answer uses nothing else.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/chat-hinglish.png" alt="A question in Hinglish and one in Hindi, each answered in its own language, with the English question that was searched for" width="100%">
+<br><b>It speaks Hindi and Hinglish.</b> The answer comes in the language of the question, or in the one you choose.
+<i>Understood as</i> shows the English question that was searched for.
+</td>
+</tr>
 <tr>
 <td width="50%" valign="top">
 <img src="docs/images/chat-follow-up.png" alt="Follow-up question What technologies does that project use, answered with four technologies and two sources" width="100%">
@@ -232,8 +266,8 @@ three more times, and then said so.
 > **How it works:** An agent with nine nodes analyses the question, chooses vector, graph or hybrid search, and grades
 > what it found. If the evidence is weak, it rewrites the question and searches again, at most three times. Then it
 > writes the answer and checks it against the sources. The page shows each step while it happens. PostgreSQL stores the
-> conversation. Redis keeps recent answers, so opening a chat with the same question again is fast. More in
-> [Agent workflow](#agent-workflow).
+> conversation. Redis keeps recent answers, so opening a chat with the same question again is fast. A PDF page is drawn
+> when you open it, and the stored file is never changed. More in [Agent workflow](#agent-workflow).
 
 ### 5. Chat with a CSV
 
@@ -270,7 +304,8 @@ recall and speed, in total and for each kind of question.
 
 ### 7. Manage the workspace
 
-Everyone sees the dashboard and the settings. Admins also manage people, groups, feedback and connectors.
+Everyone sees the dashboard and the settings. Admins also manage people, groups, feedback and connectors, and see what
+happened in the workspace.
 
 <table>
 <tr>
@@ -295,11 +330,17 @@ Everyone sees the dashboard and the settings. Admins also manage people, groups,
 </tr>
 <tr>
 <td width="50%" valign="top">
+<img src="docs/images/activity.png" alt="Activity page: a table with the time, the person, what they did and to which document, and filters for the kind, the person and the time" width="100%">
+<br><b>Activity.</b> Who signed in, uploaded, downloaded, changed or deleted something.
+</td>
+<td width="50%" valign="top">
 <img src="docs/images/connectors.png" alt="Connectors page with the four setup steps and the form to connect a Google Drive folder" width="100%">
 <br><b>Connectors.</b> Keep a Google Drive folder in sync with the graph.
 </td>
-<td width="50%" valign="top">
-<img src="docs/images/light-theme.png" alt="The chat page in the light theme" width="100%">
+</tr>
+<tr>
+<td colspan="2" align="center">
+<img src="docs/images/light-theme.png" alt="The chat page in the light theme" width="60%">
 <br><b>Light theme.</b> The app follows your system, or you choose light or dark.
 </td>
 </tr>
@@ -308,8 +349,8 @@ Everyone sees the dashboard and the settings. Admins also manage people, groups,
 > **Behind it:** PostgreSQL · Neo4j · Celery beat · Celery worker
 >
 > **How it works:** Groups are applied inside every Neo4j query, so a restricted document stays hidden in search, in chat
-> and in the graph. Celery beat starts the Google Drive sync every hour and the worker does it. The Google key is
-> encrypted before it is stored.
+> and in the graph. The activity log is the audit log in PostgreSQL. It does not contain anyone's questions. Celery beat
+> starts the Google Drive sync every hour and the worker does it. The Google key is encrypted before it is stored.
 
 ### 8. Look inside
 
@@ -378,7 +419,7 @@ OTEL_ENABLED=true docker compose --profile observability up -d
 
 | Service | What it does here | Where in the code |
 |---|---|---|
-| **Streamlit** (`frontend`, port 8501) | Draws the ten pages of the app. It holds no business logic and talks only to the API. | [frontend/pages/](frontend/pages/), [frontend/services/api_client.py](frontend/services/api_client.py) |
+| **Streamlit** (`frontend`, port 8501) | Draws the eleven pages of the app. It holds no business logic and talks only to the API. | [frontend/pages/](frontend/pages/), [frontend/services/api_client.py](frontend/services/api_client.py) |
 | **FastAPI** (`backend`, port 8000) | The REST API: login, permissions, uploads, streamed answers. The agent and DuckDB run inside it. | [backend/app/api/](backend/app/api/), [backend/app/services/](backend/app/services/) |
 | **Celery worker** (`celery-worker`) | Does the slow work in the background: reading documents, building the graph, evaluations, Google Drive sync. | [backend/app/workers/](backend/app/workers/), [backend/app/ingestion/](backend/app/ingestion/) |
 | **Celery beat** (`celery-beat`) | The clock: starts the Google Drive sync every hour. | [backend/app/workers/celery_app.py](backend/app/workers/celery_app.py) |
@@ -533,6 +574,12 @@ flowchart TB
 | **Graph curation** | Admins rename, re-type, describe, merge, and delete entities, and add (schema-validated) or delete relationships. Edits are audited, invalidate caches, and survive re-ingestion. | `graph/editor.py`, Knowledge Graph page |
 | **Observability** | OpenTelemetry traces (FastAPI, Redis, httpx, Celery, one span per agent node), Prometheus `/metrics`, a provisioned Grafana dashboard, LangSmith pass-through. | `core/telemetry.py`, `observability/` |
 | **Sign in with Google** | OIDC authorization code + PKCE. Workspace domains join their tenant automatically; existing accounts are linked by verified email. | `services/google_login.py` |
+| **Open the source** | A click on a source opens the PDF page with the cited sentences marked, or the passage of a Word, text or Markdown file. The original file can be downloaded. | `services/page_view.py`, `ingestion/page_image.py`, `components/source_viewer.py` |
+| **Answer from chosen documents** | A question can be limited to up to 50 documents. Passages, graph facts, tools and cached answers all follow the choice. | `core/access.py` (`limit_to_documents`), Chat page |
+| **Suggested questions** | An empty chat offers questions built from graph facts in the documents you can see, or in the ones you chose. | `services/suggestion_service.py` |
+| **How are two connected?** | The shortest chains of facts between two entities (up to 6 steps). Each fact comes with its sentence and opens the document there. | `/graph/path`, Knowledge Graph page |
+| **Activity log** | Admins see sign-ins, uploads, downloads, deletions, user changes and graph edits, filtered by kind, person and time. | `services/activity_service.py`, Activity page |
+| **Hindi and Hinglish** | Ask in Hindi or Hinglish, and get the answer in the same language or in the one you choose. | `utils/language.py`, `retrieval/hinglish.py`, `agents/phrases.py` |
 
 #### Chat with CSV vs. uploading a CSV as a document
 
@@ -559,25 +606,26 @@ You get the answer, the SQL (editable and re-runnable), the result table (downlo
 │   │   ├── main.py                 FastAPI app: middleware, error handlers, routers, lifespan
 │   │   ├── core/                   config, logging (JSON + redaction), security (JWT/argon2), dependencies, errors, container,
 │   │   │                           access (document ACL scopes), crypto (Fernet), metrics (Prometheus), telemetry (OpenTelemetry)
-│   │   ├── api/                    auth (+ Google OIDC), documents, chat (JSON + SSE, feedback, export), search & graph,
-│   │   │                           graph_admin (curation), datasets, connectors, evaluation, demo, health (+ /metrics)
+│   │   ├── api/                    auth (+ Google OIDC), documents, chat (JSON + SSE, suggestions, feedback, export), search & graph,
+│   │   │                           graph_admin (curation), datasets, connectors, evaluation, activity, demo, health (+ /metrics)
 │   │   ├── models/                 SQLAlchemy models: tenant, user (+refresh tokens), document, job, conversation, message, feedback,
 │   │   │                           dataset, connector, evaluation, audit
 │   │   ├── schemas/                Pydantic request/response models
 │   │   ├── db/                     postgres (async + sync engines), neo4j drivers & schema, redis (tenant cache, rate limiter)
-│   │   ├── ingestion/              loader, parser, chunker, metadata, entity/relationship extraction, entity resolver, embedding, pipeline
+│   │   ├── ingestion/              loader, parser, chunker, metadata, entity/relationship extraction, entity resolver, embedding, pipeline,
+│   │   │                           page_image (draws one PDF page, in a process of its own)
 │   │   ├── graph/                  schema (whitelists), queries (Cypher), repository, builder, editor (curation), cypher_validator, text2cypher
 │   │   ├── datasets/               Chat with CSV: store (profiling, Parquet), planner (rules + LLM), sql_safety (validator + sandbox), service
 │   │   ├── connectors/             google_drive (service-account client), sync (incremental)
-│   │   ├── retrieval/              vector, graph, hybrid, reranker, retriever (facade + cache), query_parsing, types
-│   │   ├── agents/                 state, workflow (LangGraph), router (query analyzer), nodes/, tools/
+│   │   ├── retrieval/              vector, graph, hybrid, reranker, retriever (facade + cache), query_parsing, hinglish, types
+│   │   ├── agents/                 state, workflow (LangGraph), router (query analyzer), phrases (answers in three languages), nodes/, tools/
 │   │   ├── llm/                    OpenAI-compatible and Bedrock client: structured output, streaming, timeouts, usage tracking;
 │   │   │                           safety (fences untrusted text in prompts)
-│   │   ├── services/               document, chat, search, evaluation, auth, account_tokens, google_login, mailer, quotas, feedback,
-│   │   │                           export, demo_setup, audit
+│   │   ├── services/               document, page_view, chat, suggestion, search, evaluation, auth, account_tokens, google_login, mailer,
+│   │   │                           quotas, feedback, export, demo_setup, audit, activity
 │   │   ├── workers/                celery_app (+ beat schedule), tasks (ingestion, evaluation, connector sync)
 │   │   ├── scripts/                generate_samples, generate_load_test_data, reindex_embeddings, seed_demo
-│   │   └── utils/                  text, tokens, ids
+│   │   └── utils/                  text, tokens, ids, language
 │   ├── alembic/                    migrations
 │   ├── data/samples/               sample enterprise corpus (PDF, DOCX, MD, TXT)
 │   ├── data/evaluation/            questions.json (38 questions)
@@ -589,8 +637,8 @@ You get the answer, the SQL (editable and re-runnable), the result table (downlo
 ├── frontend/
 │   ├── app.py                      entry point: login/register, home page, st.navigation
 │   ├── pages/                      1_Dashboard, 2_Documents, 3_Chat, 4_Knowledge_Graph, 5_Evaluation, 6_Settings,
-│   │                               7_Chat_with_CSV, 8_Users (admin), 9_Connectors (admin)
-│   ├── components/                 ui (design layer), charts, graph (pyvis), chat, citations, agent_status
+│   │                               7_Chat_with_CSV, 8_Users (admin), 9_Connectors (admin), 10_Activity (admin)
+│   ├── components/                 ui (design layer), charts, graph (pyvis), connection, chat, citations, source_viewer, agent_status
 │   ├── assets/                     logo, wordmark, favicon
 │   ├── .streamlit/config.toml      theme (light + dark), upload limit
 │   ├── services/api_client.py      the only way the UI talks to the backend
@@ -749,10 +797,14 @@ Interactive docs at **`/docs`** (Swagger, with descriptions and examples) and `/
 | POST | `/documents/upload` | Upload (202) → Celery ingestion job |
 | GET | `/documents` · `/documents/{id}` · `/documents/{id}/status` · `/documents/stats` | List, metadata, stage-by-stage progress, counts |
 | POST / DELETE | `/documents/{id}/reprocess` · `/documents/{id}` | Re-ingest · delete (prunes graph) |
+| GET | `/documents/{id}/file` · `/documents/{id}/passage` | The original file · the text of one cited passage |
+| POST | `/documents/{id}/pages/{page}/image` | One PDF page as a PNG, with the given sentences marked |
 | POST | `/chat` · `/chat/stream` | Agent answer (JSON) · Server-Sent Events |
+| GET | `/chat/suggestions` | Questions that your documents can answer |
 | GET / DELETE | `/chat/conversations`, `/chat/conversations/{id}/messages`, `/chat/conversations/{id}` | History & memory |
 | POST | `/search` | Direct VECTOR / GRAPH / HYBRID retrieval (no agent) |
 | GET | `/graph/stats` · `/graph/entities` · `/graph/entities/{id}` · `/graph/subgraph` | Graph explorer |
+| GET | `/graph/path` | The shortest chains of facts between two entities |
 | POST / GET | `/evaluation/run` · `/evaluation/results` · `/evaluation/dataset` | Benchmark |
 | GET | `/health` · `/health/ready` · `/settings` | Probes · public (non-secret) config |
 | GET / PATCH | `/auth/users` · `/auth/users/{id}` | Admin: list users · change role, groups, active |
@@ -765,11 +817,14 @@ Interactive docs at **`/docs`** (Swagger, with descriptions and examples) and `/
 | POST / GET / DELETE | `/datasets/upload` · `/datasets` · `/datasets/{id}` · POST `/datasets/{id}/query` | Chat with CSV |
 | POST / GET / DELETE | `/connectors` · `/connectors/{id}` · POST `/connectors/{id}/sync` | Admin: Google Drive connectors |
 | PATCH / DELETE / POST | `/graph/entities/{id}` · `/graph/entities/merge` · `/graph/relationships` · `/graph/relationships/delete` · GET `/graph/schema` | Admin: graph curation |
+| GET | `/activity` | Admin: who did what in the workspace, and when |
 | GET | `/metrics` (root, not under `/api/v1`) | Prometheus exposition |
 
 `POST /api/v1/chat` → `{"conversation_id": "...", "message": "Which projects use Kafka?"}` returns
 `answer, sources[], retrieval_strategy, confidence` plus `graph_evidence, retrieved_chunks, trace, verification,
-rewritten_query, retry_count, latency_ms, token_usage`.
+rewritten_query, retry_count, latency_ms, token_usage, language, documents, understood_as`. Two more fields are optional
+in the request: `document_ids` (answer only from these documents) and `language` (`auto`, `en`, `hi` or `hinglish`). Each
+source has the ids to open it and `quotes`, the sentences the answer rests on.
 
 `POST /api/v1/chat/stream` emits `agent_started, query_analyzed, retrieval_started, retrieval_completed, reasoning,
 token, citation, verification, completed` (and `error`).
@@ -874,6 +929,15 @@ structured classifier — but it skips the call for trivially classifiable quest
 the decision is always **grounded in the graph**: candidate entities are linked against Neo4j first, and a `GRAPH` route
 with no linked entity is upgraded to `HYBRID`; `DIRECT` is only allowed for small talk.
 
+**Languages.** Your documents, the graph and all searches stay in English. A Hindi or Hinglish question is first put into
+English: by the model, or in offline mode by a phrase book of common question forms (`retrieval/hinglish.py`). The answer
+is then written in the language of the question, or in the one you chose. The app shows the English question, so you can
+see how yours was understood.
+
+**Chosen documents.** Limiting a question to some documents uses the permission filter: for this one question, every other
+document counts as hidden. So the choice holds in every search, tool and cache, and it can never show more than you are
+allowed to see. Relationships added by hand are left out, because no document states them.
+
 **Tools** (`agents/tools/`): `vector_search_tool`, `graph_search_tool`, `hybrid_search_tool`, `document_search_tool`.
 Each validates input (Pydantic args schema), takes the tenant **from the runnable config set by the server — never
 from model-controlled arguments**, applies a timeout, returns structured `ToolOutput`, and logs execution.
@@ -912,14 +976,15 @@ consistent `APIError`, transparent token refresh, SSE parsing). Tokens live only
 |---|---|
 | Login / Register | Creates a tenant workspace or logs in |
 | Dashboard | Total/processed/processing/failed documents, entities, relationships, chunks, conversations, charts, recent activity |
-| Documents | Multi-file upload, live ingestion stepper (Parsing → … → Completed), status filter, a clickable table with a detail card (metadata, reprocess, delete, access) |
-| Chat | `st.chat_message`/`st.chat_input`, example questions on an empty chat, live agent status (`st.status`), streamed tokens, answer with numbered source chips, strategy / confidence / latency chips, and one evidence panel (sources, graph facts, retrieved chunks, agent trace) |
-| Knowledge Graph | Interactive pyvis/vis.js graph coloured by entity type with a legend (self-contained, sandboxed `data:` iframe), entity search, focus and depth controls, details, neighbours, relationships, source documents |
+| Documents | Multi-file upload, live ingestion stepper (Parsing → … → Completed), status filter, a clickable table with a detail card (view, download, metadata, reprocess, delete, access) |
+| Chat | `st.chat_message`/`st.chat_input`, suggested questions on an empty chat, choice of documents and answer language, live agent status (`st.status`), streamed tokens, answer with numbered sources that open the document, strategy / confidence / latency chips, and one evidence panel (sources with quotes, graph facts, retrieved chunks, agent trace) |
+| Knowledge Graph | Interactive pyvis/vis.js graph coloured by entity type with a legend (self-contained, sandboxed `data:` iframe), entity search, focus and depth controls, details, neighbours, relationships, source documents; a second view shows how two entities are connected |
 | Evaluation | Run benchmarks; accuracy, faithfulness, context relevance, recall, latency, tokens; per-system and per-category charts |
 | Chat with CSV | Upload CSVs, column profile + preview, ask questions, see answer, chart, table and the SQL; edit & re-run SQL |
 | Settings | Effective non-secret configuration, feature flags and service health |
 | Users & groups *(admin)* | Users, roles, access groups, activation; answer-feedback review and export |
 | Connectors *(admin)* | Connect Google Drive folders, sync now, last-sync statistics, remove |
+| Activity *(admin)* | Who did what and when, with filters for the kind, the person and the time |
 
 The login page shows **Sign in with Google** when it is configured. The Chat page adds 👍/👎 per answer and
 Markdown/PDF export. Documents accept access groups on upload (admins can change them later). The Knowledge Graph page
@@ -983,10 +1048,10 @@ pytest tests/e2e                           # (repo root) system tests against th
 
 | Suite | Count | Covers |
 |---|---|---|
-| `backend/tests/unit` | 159 | JWT/argon2/config/redaction, parsing (all 4 formats), upload validation, chunking, entity & relationship extraction, LLM-output validation, entity resolution, Cypher validation (25 attack queries), routing, coreference, grading, verification, RRF/reranking, tenant cache, rate limiter, vector/graph/hybrid retrieval, **agent tests** (VECTOR, GRAPH, HYBRID, multi-hop, unanswerable, query requiring rewrite, retry bound, memory, streaming events, tenant isolation), OpenAI-compatible path |
+| `backend/tests/unit` | 319 | JWT/argon2/config/redaction, parsing (all 4 formats), upload validation, chunking, entity & relationship extraction, LLM-output validation, entity resolution, Cypher validation (25 attack queries), routing, coreference, grading, verification, RRF/reranking, tenant cache, rate limiter, vector/graph/hybrid retrieval, **agent tests** (VECTOR, GRAPH, HYBRID, multi-hop, unanswerable, query requiring rewrite, retry bound, memory, streaming events, tenant isolation), Hindi and Hinglish, suggested questions, drawing and marking PDF pages, OpenAI-compatible path |
 | `backend/tests/evaluation` | 3 | Dataset coverage, scoring rules, benchmark thresholds (agent ≥ baselines, 100% abstention on unanswerables) |
-| `backend/tests/integration` | 37 | Real PostgreSQL/Neo4j/Redis: auth flow incl. refresh-token reuse detection and logout revocation, error envelope & headers, ingestion stages, graph API, search strategies, chat, memory, SSE, tenant isolation, graph pruning on delete, evaluation run, rate limiting (429 + Retry-After), repository isolation, read-only Text2Cypher |
-| `tests/e2e` | 10 | The §64 flow against `docker compose`: real Celery ingestion of PDF/DOCX/MD/TXT, chunks/entities/relationships/embeddings, VECTOR/GRAPH/HYBRID answers with citations, abstention, memory, SSE, tenant isolation, frontend health, worker-executed evaluation |
+| `backend/tests/integration` | 58 | Real PostgreSQL/Neo4j/Redis: auth flow incl. refresh-token reuse detection and logout revocation, error envelope & headers, ingestion stages, graph API, search strategies, chat, memory, SSE, tenant isolation, graph pruning on delete, evaluation run, rate limiting (429 + Retry-After), repository isolation, read-only Text2Cypher, opening sources, answers from chosen documents, connections, activity log |
+| `tests/e2e` | 12 | The §64 flow against `docker compose`: real Celery ingestion of PDF/DOCX/MD/TXT, chunks/entities/relationships/embeddings, VECTOR/GRAPH/HYBRID answers with citations, abstention, memory, SSE, tenant isolation, frontend health, worker-executed evaluation, opening a source, Hinglish, connections, activity log |
 
 Unit/agent tests run the **real** ingestion pipeline, retrievers and LangGraph agent over an in-memory implementation of
 the graph repository (`tests/fakes.py`), so they are fast and need no services. The OpenAI-compatible path
@@ -998,7 +1063,7 @@ server (`tests/openai_stub.py`).
 graph curation (incl. survival across re-ingestion), the Google Drive connector and Google sign-in (against local fake
 Google servers that verify the RS256 assertion, PKCE and ID-token checks), agent tracing, and `/metrics`.
 
-Latest run: **199 passed** (unit + evaluation + integration against PostgreSQL/Neo4j/Redis), **10 passed** end-to-end
+Latest run: **380 passed** (unit + evaluation + integration against PostgreSQL/Neo4j/Redis), **12 passed** end-to-end
 against the Docker stack.
 
 ## Security
@@ -1029,6 +1094,11 @@ against the Docker stack.
 * **Document ACLs**: the caller's denied-document set is computed per request and injected into every graph read;
   reads without a scope fail closed. Free text that could come from a hidden document (evidence, descriptions, aliases)
   is withheld. Answer-cache keys include the permission fingerprint.
+* **Opening a document**: the original file, a page or a passage is only sent to people who can see the document; everyone
+  else gets the same 404 as for an unknown id. PDF pages are drawn by a separate, short-lived process with time and memory
+  limits and without the API's secrets, because an uploaded file is not trusted. Files are always sent as attachments, and
+  downloads are logged. The sentences to mark travel in the request body, so they do not end up in access logs.
+* **Activity log**: admin-only and limited to the own workspace. It never contains questions or answers.
 * **Chat with CSV**: LLM-written SQL is never trusted. It is parsed into DuckDB's AST and must be a single `SELECT` over
   `data` with no table functions or blocked functions. It runs in a sandbox (no external access, locked config,
   timeout, row cap).
@@ -1105,8 +1175,13 @@ The design targets 10k+ users, millions of chunks and high chat concurrency:
   relationships do persist).
 * The Google Drive connector uses service accounts (folder sharing), not per-user OAuth; Drive permissions are not
   mirrored into access groups automatically.
-* OCR quality depends on scan quality and the Tesseract language packs installed. DOCX page numbers are not available (python-docx has no layout), so DOCX
-  citations reference sections.
+* **Hindi and Hinglish** are for questions and answers; the documents are expected to be in English. Offline mode
+  understands only common, simple question forms, with names in Latin letters ("Project Alpha ko kaun manage karta hai?").
+  *Chat with CSV* was not extended: ask in English there.
+* OCR quality depends on scan quality and the Tesseract language packs installed. On a scanned page the cited sentence
+  cannot be marked, so it is quoted above the page instead.
+* DOCX page numbers are not available (python-docx has no layout), so a Word citation names the section and opens the
+  passage, not a page.
 * Uploads are stored on a shared volume; multi-node deployments should use object storage.
 * Neo4j Community has no role-based access control or multi-database; tenant isolation is enforced in the application.
 * Password sign-up does not verify the email address, so anyone can register an address they don't own. Such an

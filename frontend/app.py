@@ -242,9 +242,9 @@ GET_STARTED = [
     ("documents", "upload_file", "1. Add your documents",
      "Upload PDF, Word, text or Markdown files. They are parsed, split into chunks and turned into a knowledge graph."),
     ("chat", "chat", "2. Ask a question",
-     "Get an answer with citations. The agent picks vector, graph or hybrid search and checks its own evidence."),
+     "In English, Hindi or Hinglish. Every answer cites its sources, and a click opens the document at that place."),
     ("graph", "hub", "3. Explore the graph",
-     "See the people, projects and technologies found in your documents, and how they connect."),
+     "See the people, projects and technologies found in your documents, and how any two of them are connected."),
 ]
 MORE = [
     ("csv", "table_chart", "Chat with CSV", "Ask analytics questions about a spreadsheet and review the SQL."),
@@ -255,6 +255,7 @@ MORE = [
 MORE_ADMIN = [
     ("users", "group", "Users & groups", "Invite people, set roles and access groups, review answer feedback."),
     ("connectors", "cable", "Connectors", "Keep a Google Drive folder in sync with the knowledge base."),
+    ("activity", "history", "Activity", "See who signed in, uploaded, changed or deleted something, and when."),
 ]
 AGENT_STEPS = ["Analyze question", "Choose vector, graph or hybrid", "Retrieve evidence", "Grade the evidence",
                "Rewrite and retry (up to 3 times)", "Write answer with citations", "Verify against sources"]
@@ -327,6 +328,7 @@ PAGES = {
 ADMIN_PAGES = {
     "users": st.Page("pages/8_Users.py", title="Users & groups", icon=":material/group:"),
     "connectors": st.Page("pages/9_Connectors.py", title="Connectors", icon=":material/cable:"),
+    "activity": st.Page("pages/10_Activity.py", title="Activity", icon=":material/history:"),
 }
 
 

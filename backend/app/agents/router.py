@@ -8,6 +8,8 @@ relationships, temporal constraints, answer type, strategy).
 * The decision is grounded in the tenant graph: candidate entities are linked
   against Neo4j, so "who manages X" only routes to GRAPH when X actually exists.
 * Coreference ("that project", "he") is resolved against conversation memory.
+* Documents and graph are searched in English. A Hindi or Hinglish question is put into English
+  first: by the LLM, or by a phrase book when there is none (``app/retrieval/hinglish.py``).
 """
 
 from __future__ import annotations
@@ -17,12 +19,14 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.agents.phrases import TRANSLATE_RULE
 from app.core.errors import AppError
 from app.core.logging import get_logger
 from app.graph.schema import ENTITY_TYPES, RELATION_DESCRIPTIONS, RelationType
 from app.ingestion.entity_extractor import TECHNOLOGIES, HeuristicEntityExtractor
 from app.llm.client import LLMClient, to_messages
 from app.retrieval.graph import GraphRetriever
+from app.retrieval.hinglish import to_english
 from app.retrieval.query_parsing import (
     expected_answer_type,
     filename_mentions,
@@ -32,6 +36,7 @@ from app.retrieval.query_parsing import (
     temporal_constraints,
 )
 from app.retrieval.types import LinkedEntity
+from app.utils.language import detect_language, split_language_request
 from app.utils.text import STOPWORDS
 
 logger = get_logger(__name__)
@@ -43,8 +48,11 @@ Intent = Literal[
 ]
 
 
+MAX_QUESTION = 2000
+
+
 class QueryAnalysis(BaseModel):
-    standalone_question: str = Field(max_length=2000)
+    standalone_question: str = Field(max_length=MAX_QUESTION)
     intent: Intent = "other"
     entities: list[str] = Field(default_factory=list, max_length=15)
     relationships: list[str] = Field(default_factory=list, max_length=8)
@@ -178,6 +186,12 @@ Rewrite the question into a standalone question using the conversation history (
 List the named entities exactly as written. Use only the relationship names listed above."""
 
 
+def _previous_question(history: list[dict[str, str]]) -> str:
+    """What "in Hindi please" refers to; a greeting when nothing was asked before."""
+    last = next((m for m in reversed(history) if m.get("role") == "user"), None)
+    return (last.get("standalone") or last.get("content") or "hello") if last else "hello"
+
+
 class QueryAnalyzer:
     def __init__(self, graph: GraphRetriever, llm: LLMClient | None = None) -> None:
         self.graph = graph
@@ -189,18 +203,22 @@ class QueryAnalyzer:
         self, question: str, tenant_id: str, history: list[dict[str, str]] | None = None,
         focus: list[dict[str, str]] | None = None,
     ) -> tuple[QueryAnalysis, list[LinkedEntity]]:
-        standalone = resolve_coreferences(question, focus or [])
-        heuristic = await self._heuristic(standalone, tenant_id)
-        analysis, linked = heuristic
-        # Avoid an LLM call when the deterministic policy is already unambiguous.
-        trivially_classified = analysis.intent in {"smalltalk", "definition"}
+        question = split_language_request(question)[0] or _previous_question(history or [])
+        foreign = detect_language(question) in {"hi", "hinglish"}
+        standalone = to_english(question, focus) if foreign else resolve_coreferences(question, focus or [])
+        analysis, linked = await self._heuristic(standalone, tenant_id)
+        # Avoid an LLM call when the deterministic policy is already unambiguous. A phrase book is no judge of what a
+        # Hindi question asks for, so only its greetings are trusted.
+        trivially_classified = analysis.intent in ({"smalltalk"} if foreign else {"smalltalk", "definition"})
         if self.llm is None or trivially_classified:
             return analysis, linked
         try:
-            llm_analysis = await self._llm(question, history or [], linked)
+            llm_analysis = await self._llm(question, history or [], linked, translate=foreign)
         except AppError as exc:
             logger.warning("llm_analysis_failed_using_heuristic", extra={"error": exc.code})
             return analysis, linked
+        if foreign and detect_language(llm_analysis.standalone_question) in {"hi", "hinglish"}:  # not translated after all
+            llm_analysis = llm_analysis.model_copy(update={"standalone_question": standalone})
         # Re-link with LLM-extracted entities (may differ after coreference resolution).
         linked = await self.graph.link_entities(tenant_id, llm_analysis.standalone_question, llm_analysis.entities)
         llm_analysis = self._sanity_check(llm_analysis, linked)
@@ -213,7 +231,7 @@ class QueryAnalyzer:
         linked = await self.graph.link_entities(tenant_id, question, entities) if not is_smalltalk(question) else []
         strategy, intent, reasoning = choose_strategy(question, hints, linked, answer_type)
         analysis = QueryAnalysis(
-            standalone_question=question,
+            standalone_question=question[:MAX_QUESTION],  # a message may be longer
             intent=intent,
             entities=[e.name for e in linked] or entities,
             relationships=[h for h in hints if h != RelationType.RELATED_TO.value] or hints,
@@ -224,7 +242,8 @@ class QueryAnalyzer:
         )
         return analysis, linked
 
-    async def _llm(self, question: str, history: list[dict[str, str]], linked: list[LinkedEntity]) -> QueryAnalysis:
+    async def _llm(self, question: str, history: list[dict[str, str]], linked: list[LinkedEntity],
+                   translate: bool = False) -> QueryAnalysis:
         convo = "\n".join(f"{m['role']}: {m['content'][:300]}" for m in history[-6:])
         known = ", ".join(f"{e.name} ({e.type})" for e in linked) or "none"
         user = (
@@ -232,7 +251,8 @@ class QueryAnalyzer:
             f"Entities found in the knowledge graph for this question: {known}\n\n"
             f"Question: {question}"
         )
-        return await self.llm.astructured(QueryAnalysis, to_messages(self.system, user), task="analyze_query")  # type: ignore[union-attr]
+        system = self.system + TRANSLATE_RULE if translate else self.system
+        return await self.llm.astructured(QueryAnalysis, to_messages(system, user), task="analyze_query")  # type: ignore[union-attr]
 
     @staticmethod
     def _sanity_check(analysis: QueryAnalysis, linked: list[LinkedEntity]) -> QueryAnalysis:

@@ -17,6 +17,7 @@ class AgentState(TypedDict, total=False):
     tenant_id: str
     conversation_id: str
     request_id: str
+    language: str  # of the answer: en | hi | hinglish
     # ---- conversation memory (persisted by the checkpointer across turns)
     history: list[dict[str, str]]
     focus_entities: list[dict[str, str]]
@@ -48,6 +49,7 @@ class AgentState(TypedDict, total=False):
     grade_reasoning: str
     evidence: dict[str, Any]
     answer: str
+    checked_answer: str  # English twin of a template answer in another language (see verify_answer)
     sources: list[dict[str, Any]]
     confidence: float
     verification: dict[str, Any]

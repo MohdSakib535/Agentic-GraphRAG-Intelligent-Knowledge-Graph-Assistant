@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+from collections.abc import Set as AbstractSet
 from html import escape
 from typing import Any
 
@@ -60,21 +61,22 @@ def _options(mode: str) -> str:
     return json.dumps(options, separators=(",", ":"))
 
 
-def build_graph_html(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], highlight: str | None = None,
+def build_graph_html(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], highlight: AbstractSet[str] = frozenset(),
                      height: int = 620, mode: str | None = None) -> str:
+    """``highlight``: ids of the nodes in focus, drawn bigger and with a ring."""
     from pyvis.network import Network
 
     mode = mode or theme_type()
     chrome, brand, colors = CHROME[mode], ACCENT[mode], type_colors(mode)
     # With hundreds of edges the relationship names turn into noise: show them for a focused entity or a small
     # graph, and keep them in the hover tooltip otherwise.
-    edge_labels = highlight is not None or len(edges) <= 40
+    edge_labels = bool(highlight) or len(edges) <= 40
     net = Network(height=f"{height}px", width="100%", directed=True, bgcolor=chrome["surface"],
                   font_color=chrome["text"], cdn_resources="in_line",  # self-contained: no CDN fetch
                   neighborhood_highlight=True)
     net.set_options(_options(mode))
     for node in nodes:
-        is_focus = highlight is not None and node["id"] == highlight
+        is_focus = node["id"] in highlight
         fill = colors.get(node["type"], UNKNOWN[mode])
         ring = brand if is_focus else chrome["surface"]
         net.add_node(
@@ -109,7 +111,7 @@ def legend_html(nodes: list[dict[str, Any]], mode: str | None = None) -> str:
     return f'<div class="ui-legend">{items}<span class="ui-legend__note">Bigger dot = more links</span></div>'
 
 
-def render_graph(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], highlight: str | None = None,
+def render_graph(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], highlight: AbstractSet[str] = frozenset(),
                  height: int = 620) -> None:
     html = build_graph_html(nodes, edges, highlight, height)
     st.iframe("data:text/html;base64," + base64.b64encode(html.encode()).decode(), height=height + 4)

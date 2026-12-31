@@ -14,6 +14,12 @@ class ChatRequest(BaseModel):
         default=None, description="Existing conversation id; omit to start a new conversation"
     )
     message: str = Field(min_length=1, max_length=4000)
+    document_ids: list[uuid.UUID] | None = Field(
+        default=None, max_length=50, description="Answer only from these documents; omit to use every document"
+    )
+    language: Literal["auto", "en", "hi", "hinglish"] = Field(
+        default="auto", description="Language of the answer; `auto` answers in the language of the question"
+    )
 
     model_config = ConfigDict(json_schema_extra={"example": {"message": "Which projects use Kafka?"}})
 
@@ -26,7 +32,13 @@ class Citation(BaseModel):
     page_number: int | None = None
     section: str | None = None
     snippet: str | None = None
+    quotes: list[str] = Field(default_factory=list, description="The sentences of the passage that the answer rests on")
     kind: str = "chunk"  # chunk | graph
+
+
+class ChatDocument(BaseModel):
+    id: str
+    filename: str
 
 
 class TraceStep(BaseModel):
@@ -45,6 +57,8 @@ class ChatResponse(BaseModel):
     confidence: float
     intent: str | None = None
     entities: list[str] = Field(default_factory=list)
+    understood_as: str | None = Field(default=None, description="The question in English and complete in itself, as it was "
+                                                                "searched for")
     rewritten_query: str | None = None
     retry_count: int = 0
     graph_evidence: list[dict[str, Any]] = Field(default_factory=list)
@@ -54,6 +68,12 @@ class ChatResponse(BaseModel):
     latency_ms: int
     token_usage: dict[str, int] = Field(default_factory=dict)
     cached: bool = False
+    language: str = "en"
+    documents: list[ChatDocument] = Field(default_factory=list, description="The documents the question was limited to")
+
+
+class SuggestionsOut(BaseModel):
+    questions: list[str] = Field(description="Empty while there is nothing in the knowledge base to ask about")
 
 
 class ConversationOut(ORMModel):

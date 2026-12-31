@@ -68,7 +68,7 @@ class DatasetService:
     async def delete(self, dataset: Dataset, user_id: uuid.UUID) -> None:
         await asyncio.to_thread(self.storage.delete, dataset.storage_path)
         record_audit(self.db, "dataset.delete", tenant_id=dataset.tenant_id, user_id=user_id, resource_type="dataset",
-                     resource_id=str(dataset.id))
+                     resource_id=str(dataset.id), details={"filename": dataset.filename})
         await self.db.delete(dataset)
         await self.db.commit()
 

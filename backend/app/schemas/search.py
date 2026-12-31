@@ -86,6 +86,37 @@ class SubgraphOut(BaseModel):
     edges: list[GraphFact]
 
 
+class FactSource(BaseModel):
+    """The passage that states a fact."""
+
+    chunk_id: str
+    document_id: str
+    source_filename: str | None = None
+    page_number: int | None = None
+    section: str | None = None
+
+
+class ConnectionStep(GraphFact):
+    stated_in: FactSource | None = Field(default=None, description="Empty for a fact that was added by hand")
+
+
+class ConnectionPath(BaseModel):
+    """One way from the first entity to the second. ``steps`` follow the walk; a step keeps the direction of its fact."""
+
+    nodes: list[EntityOut]
+    steps: list[ConnectionStep]
+
+
+class ConnectionOut(BaseModel):
+    source: EntityOut
+    target: EntityOut
+    connected: bool
+    hops: int | None = Field(default=None, description="Steps of the shortest connection")
+    max_hops: int
+    total: int = Field(default=0, description="How many equally short connections were found (at most 200)")
+    paths: list[ConnectionPath] = Field(default_factory=list, description="The clearest connections, at most 10")
+
+
 class GraphStats(BaseModel):
     entities: int
     relationships: int

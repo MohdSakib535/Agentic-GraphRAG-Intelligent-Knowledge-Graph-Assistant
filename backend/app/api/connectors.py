@@ -58,7 +58,7 @@ async def create_connector(body: ConnectorCreate, admin: AdminDep, db: DBSession
                           access_groups=normalize_groups(body.access_groups))
     db.add(connector)
     record_audit(db, "connector.create", tenant_id=admin.tenant_id, user_id=admin.id, resource_type="connector",
-                 details={"type": body.type, "folder_id": body.folder_id})
+                 details={"name": body.name, "type": body.type, "folder_id": body.folder_id})
     await db.commit()
     if body.sync_now:
         await _enqueue_sync(connector)
@@ -98,5 +98,5 @@ async def delete_connector(connector_id: uuid.UUID, admin: AdminDep, db: DBSessi
             await service.delete(admin.tenant_id, admin.id, doc_id, is_admin=True)
     await db.delete(connector)
     record_audit(db, "connector.delete", tenant_id=admin.tenant_id, user_id=admin.id, resource_type="connector",
-                 resource_id=str(connector_id))
+                 resource_id=str(connector_id), details={"name": connector.name, "documents_deleted": delete_documents})
     await db.commit()
