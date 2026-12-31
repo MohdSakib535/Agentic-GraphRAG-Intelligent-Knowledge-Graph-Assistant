@@ -145,14 +145,17 @@ def build_chat_model(settings: Settings) -> Any:
     from langchain_openai import ChatOpenAI
 
     api_key = settings.openai_api_key.get_secret_value() if settings.openai_api_key else None
+    openai_extra: dict[str, Any] = {}
+    if settings.llm_temperature is not None:
+        openai_extra["temperature"] = settings.llm_temperature
     return ChatOpenAI(
         model=settings.llm_model,
-        temperature=settings.llm_temperature,
         api_key=api_key,
         base_url=settings.openai_base_url,
         timeout=settings.llm_timeout_seconds,
         max_retries=settings.llm_max_retries,
         stream_usage=True,
+        **openai_extra,
     )
 
 

@@ -27,7 +27,8 @@ class User(UUIDPrimaryKey, TimestampMixin, Base):
     role: Mapped[str] = mapped_column(String(20), default="member", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Proven ownership of the email address (verification link, password reset, or a verified Google identity).
+    # Proven ownership of the email address (password reset or a verified Google identity). Password sign-up does not
+    # prove it, so it starts False and Google sign-in refuses to link to such an account (pre-account hijacking).
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # Every access/refresh token issued before this instant is rejected (password reset, account takeover, ...).
     sessions_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

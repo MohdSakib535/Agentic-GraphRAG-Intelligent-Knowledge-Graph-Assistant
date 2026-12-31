@@ -21,3 +21,7 @@ uploads/
 .DS_Store
 .idea/
 .vscode/
+
+# Generated load-test data (`make load-test-data`), tens of MB
+load_test/
+backend/data/load_test/

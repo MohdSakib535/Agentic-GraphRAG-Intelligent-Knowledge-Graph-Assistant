@@ -1,5 +1,5 @@
-"""Security fixes: email verification, password reset with session revocation, owner-only destructive actions,
-and workspace quotas (real PostgreSQL / Redis, mail delivered to the outbox)."""
+"""Account security: no email step at sign-up, password reset with session revocation, owner-only destructive
+actions and workspace quotas (real PostgreSQL / Redis, mail delivered to the outbox)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 
 import pytest
-from mail_outbox import confirm_latest_verification, latest_token
+from mail_outbox import latest_token, messages_to
 
 API = "/api/v1"
 PASSWORD = "Str0ngPassw0rd"
@@ -32,24 +32,19 @@ def settings():
     s = get_settings()
     saved = s.model_dump()
     yield s
-    for key in ("require_email_verification", "quota_max_documents", "quota_daily_questions", "quota_max_storage_mb"):
+    for key in ("quota_max_documents", "quota_daily_questions", "quota_max_storage_mb"):
         setattr(s, key, saved[key])
 
 
-def test_email_verification_gates_the_api(client, settings) -> None:
-    settings.require_email_verification = True
+def test_new_accounts_can_use_the_api_immediately(client) -> None:
+    """Sign-up has no email step: nothing is locked and no mail is sent."""
     email, reg = _register(client)
-    assert reg["user"]["email_verified"] is False
     h = _h(reg["access_token"])
-    assert client.get(f"{API}/auth/me", headers=h).status_code == 200  # allowed while unverified
-    blocked = client.get(f"{API}/documents", headers=h)
-    assert blocked.status_code == 403 and blocked.json()["error"]["code"] == "EMAIL_NOT_VERIFIED"
-    assert client.post(f"{API}/auth/verify-email/send", headers=h).status_code == 202
-    token = latest_token(email, "verify_token")
-    assert client.post(f"{API}/auth/verify-email/confirm", json={"token": token}).status_code == 200
-    again = client.post(f"{API}/auth/verify-email/confirm", json={"token": token})  # single use
-    assert again.status_code == 401 and again.json()["error"]["code"] == "INVALID_VERIFICATION_TOKEN"
+    assert reg["user"]["email_verified"] is False  # signing up proves nothing about the mailbox
     assert client.get(f"{API}/documents", headers=h).status_code == 200
+    assert client.post(f"{API}/auth/verify-email/send", headers=h).status_code == 404  # the endpoints are gone
+    assert client.post(f"{API}/auth/verify-email/confirm", json={"token": "x" * 32}).status_code == 404
+    assert messages_to(email) == []
 
 
 def test_password_reset_revokes_every_session(client) -> None:
@@ -72,18 +67,15 @@ def test_password_reset_revokes_every_session(client) -> None:
     assert fresh.status_code == 200 and fresh.json()["user"]["email_verified"] is True  # reset proves the mailbox
 
 
-def test_admin_created_accounts_must_verify(client, settings) -> None:
-    settings.require_email_verification = True
-    admin_email, reg = _register(client)
-    confirm_latest_verification(client, admin_email)
+def test_admin_created_accounts_can_sign_in_immediately(client) -> None:
+    _, reg = _register(client)
     member_email = f"invitee-{uuid.uuid4().hex[:6]}@example.com"
     created = client.post(f"{API}/auth/users", headers=_h(reg["access_token"]),
                           json={"email": member_email, "password": PASSWORD})
     assert created.status_code == 201 and created.json()["email_verified"] is False
     login = client.post(f"{API}/auth/login", json={"email": member_email, "password": PASSWORD}).json()
-    assert client.get(f"{API}/documents", headers=_h(login["access_token"])).status_code == 403
-    confirm_latest_verification(client, member_email)
     assert client.get(f"{API}/documents", headers=_h(login["access_token"])).status_code == 200
+    assert messages_to(member_email) == []
 
 
 def test_only_owner_or_admin_can_delete_or_reprocess(client) -> None:

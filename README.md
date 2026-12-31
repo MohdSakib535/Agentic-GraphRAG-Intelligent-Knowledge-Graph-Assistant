@@ -1,65 +1,82 @@
-# Agentic GraphRAG — Intelligent Knowledge Graph Assistant
+<div align="center">
 
-> **Enterprise knowledge assistant that turns your documents into a Neo4j knowledge graph and answers questions
-> with a self-correcting LangGraph agent** — vector, graph and hybrid retrieval, grounded answers with citations,
-> multi-tenant with document-level permissions, Chat with CSV, Google Drive sync, and one switch between OpenAI and
-> Amazon Bedrock. FastAPI · Streamlit · LangGraph · Neo4j · PostgreSQL · Redis · Celery · Docker.
+<img src="frontend/assets/logo-icon.svg" alt="Agentic GraphRAG logo" width="88">
 
-**Topics:** `graphrag` `rag` `knowledge-graph` `langgraph` `langchain` `neo4j` `fastapi` `streamlit` `llm`
-`ai-agent` `amazon-bedrock` `openai` `multi-tenant` `text-to-sql` `python`
+# Agentic GraphRAG
 
+**Turn your documents into a knowledge graph, ask it questions, and get answers you can check.**
 
-An enterprise knowledge assistant that turns PDF/DOCX/TXT/Markdown documents into a **Neo4j knowledge graph + vector index**, and answers questions with a **LangGraph agent** that decides — per question — whether to use vector search, graph traversal or hybrid retrieval, grades its evidence, rewrites the query when evidence is weak (max 3 retries), and verifies that the final answer is grounded and cited.
+[![License: MIT](https://img.shields.io/badge/License-MIT-7C5CE6?style=for-the-badge)](LICENSE)
+[![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?style=for-the-badge&logo=python&logoColor=white)](#installation)
+[![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)](#api-documentation)
+[![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)](#streamlit-explanation)
+[![LangGraph](https://img.shields.io/badge/LangGraph-1C3C3C?style=for-the-badge&logo=langgraph&logoColor=white)](#agent-workflow)
+[![Neo4j 5](https://img.shields.io/badge/Neo4j-5-4581C3?style=for-the-badge&logo=neo4j&logoColor=white)](#neo4j-setup)
+[![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](#postgresql-setup)
+[![Redis 7](https://img.shields.io/badge/Redis-7-FF4438?style=for-the-badge&logo=redis&logoColor=white)](#redis-setup)
+[![Celery](https://img.shields.io/badge/Celery-37814A?style=for-the-badge&logo=celery&logoColor=white)](#services)
+[![Self-hosted with Docker](https://img.shields.io/badge/Self--hosted-Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)](#docker-setup)
+[![PRs welcome](https://img.shields.io/badge/PRs-Welcome-2EA44F?style=for-the-badge)](https://github.com/MohdSakib535/Agentic-GraphRAG-Intelligent-Knowledge-Graph-Assistant/pulls)
 
-It is not a "PDF chatbot": the agent never sends a question straight to an LLM. Every answer goes through
+[![Claude on Amazon Bedrock](https://img.shields.io/badge/Claude-Amazon_Bedrock-D97757?logo=claude&logoColor=white)](#choose-a-model-provider)
+[![GPT on OpenAI](https://img.shields.io/badge/GPT-OpenAI-412991)](#choose-a-model-provider)
+[![Ollama, OpenAI-compatible](https://img.shields.io/badge/Ollama-OpenAI--compatible-000000?logo=ollama&logoColor=white)](#choose-a-model-provider)
+[![vLLM, OpenAI-compatible](https://img.shields.io/badge/vLLM-OpenAI--compatible-30A2FF?logo=vllm&logoColor=white)](#choose-a-model-provider)
+[![Offline mode, no API key](https://img.shields.io/badge/Offline_mode-no_API_key-555555)](#choose-a-model-provider)
 
-```
-Question → Analyze → Identify & link entities → Choose strategy → Retrieve → Grade evidence
-        → (insufficient? rewrite + retrieve again, ≤3×) → Generate grounded answer → Verify → Answer + citations
-```
+[Quick start](#quick-start) ·
+[Project tour](#project-tour) ·
+[Services](#services) ·
+[Architecture](#architecture) ·
+[API](#api-documentation) ·
+[Configuration](#environment-variables) ·
+[Evaluation](#evaluation) ·
+[All contents](#contents)
 
-and abstains with *"I don't have enough information in the uploaded knowledge base to answer this reliably."* when the knowledge base does not support an answer.
+</div>
 
-| | |
-|---|---|
-| **Backend** | Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2 + Alembic, Celery |
-| **GenAI** | LangGraph (agent + Postgres checkpointing), LangChain; OpenAI-compatible **or Amazon Bedrock** LLM & embeddings (one switch) |
-| **Data** | Neo4j 5 (knowledge graph, HNSW vector index, full-text index), PostgreSQL 16, Redis 7 |
-| **Frontend** | Streamlit (no React) talking only to the FastAPI API |
-| **Analytics** | Chat with CSV: DuckDB, AST-validated read-only SQL in a sandbox |
-| **Ops** | Docker Compose with health checks, structured JSON logs, request ids, OpenTelemetry, Prometheus + Grafana |
+Agentic GraphRAG is a self-hosted knowledge graph assistant for your own documents. Upload PDF, Word, text or Markdown
+files, and it builds a Neo4j knowledge graph and a vector index from them. When you ask a question, a LangGraph agent
+decides how to search, checks whether the evidence is good enough, searches again if it is not, and answers with
+numbered sources. If your documents do not contain the answer, it says so instead of guessing.
 
----
+It starts with one `docker compose up`, and it also runs without an API key.
 
-## Contents
-
-1. [Quick start](#quick-start) · 2. [Architecture](#architecture) · 3. [System design](#system-design) · 4. [Features](#features)
-5. [Folder structure](#folder-structure) · 6. [Installation](#installation) · 7. [Environment variables](#environment-variables)
-8. [Docker setup](#docker-setup) · 9. [PostgreSQL / Neo4j / Redis setup](#postgresql-setup) · 10. [API](#api-documentation)
-11. [Graph schema](#graph-schema) · 12. [GraphRAG, vector & hybrid search](#graphrag-explanation) · 13. [Agent workflow / LangGraph](#agent-workflow)
-14. [Streamlit](#streamlit-explanation) · 15. [Evaluation](#evaluation) · 16. [Testing](#testing) · 17. [Security](#security)
-18. [Scaling](#scaling) · 19. [Deployment](#deployment) · 20. [Known limitations](#known-limitations) · 21. [Future improvements](#future-improvements)
+<p align="center">
+  <img src="docs/images/chat-answer.png" alt="Chat page: a question about Kafka projects, the answer with its numbered source, and the six steps the agent took" width="100%">
+  <br>
+  <sub>One question, its cited answer, and the steps the agent took to get there.</sub>
+</p>
 
 ---
 
 ## Quick start
 
+All you need is Docker. An API key is optional.
+
 ```bash
-cp .env.example .env            # optionally set OPENAI_API_KEY; change the passwords and JWT secret
-docker compose up --build       # backend, celery-worker, celery-beat, frontend, postgres, neo4j, redis
-make seed                       # optional: demo user demo@techcorp.com / DemoPassw0rd + sample documents
-make mail                       # shows the newest verification / password-reset emails (development outbox)
+git clone https://github.com/MohdSakib535/Agentic-GraphRAG-Intelligent-Knowledge-Graph-Assistant.git
+cd Agentic-GraphRAG-Intelligent-Knowledge-Graph-Assistant
+cp .env.example .env         # then set your own passwords and JWT secret in it
+docker compose up --build    # builds and starts all seven services
 ```
 
-New accounts must **confirm their email address** before they can use the workspace. In development, emails are
-written to an outbox instead of being sent: run `make mail` and open the link. In production, set
-`MAIL_BACKEND=smtp` and the `SMTP_*` variables. The server refuses to start in production without them.
+Then open http://localhost:8501, click **Create demo workspace**, and then **Log in as demo user**. Four sample documents
+are processed in the background; the *Documents* page shows when they are ready. `make seed` does the same from the
+command line (`demo@techcorp.com` / `DemoPassw0rd`). The button is for development only and is switched off when
+`ENVIRONMENT=production`.
 
-| Service | URL |
+| What | Address |
 |---|---|
-| Streamlit UI | http://localhost:8501 |
-| API + Swagger | http://localhost:8000/docs (ReDoc: `/redoc`) |
+| The app (Streamlit) | http://localhost:8501 |
+| API with interactive docs (Swagger) | http://localhost:8000/docs (ReDoc: `/redoc`) |
 | Neo4j Browser | http://localhost:7474 |
+
+Sign-up and login need no email step: a new account can use the workspace right away. Email is only used for
+"Forgot password" links. In development those emails are written to an outbox instead of being sent: run `make mail`
+and open the link. To deliver them for real, set `MAIL_BACKEND=smtp` and the `SMTP_*` variables.
+
+### Choose a model provider
 
 **No API key? It still works.** With `OPENAI_API_KEY` empty, `LLM_PROVIDER=auto` selects a deterministic offline
 provider: rule-based entity/relationship extraction, graph-grounded routing, extractive answer generation and
@@ -83,8 +100,361 @@ indexed, run **`make reindex`** once. It re-embeds every chunk with the new prov
 LLM calls). `LLM_PROVIDER` / `EMBEDDING_PROVIDER` can still pin each side separately (e.g. Bedrock LLM + OpenAI
 embeddings).
 
-Behind a TLS-intercepting corporate proxy, pass its CA to the image build (mounted only during `pip install`, never
-stored in a layer): `BUILD_CA_FILE=/path/to/ca.pem docker compose build`.
+---
+
+## Project tour
+
+This tour follows one path through the app: sign in, add documents, explore the graph, ask questions, check the quality,
+and look at the services underneath. The pictures show the demo workspace running without an API key; a few pages
+contain extra example data. Click a picture to see it in full size.
+
+[1. Sign in](#1-sign-in) ·
+[2. Upload documents](#2-upload-documents) ·
+[3. Explore the graph](#3-explore-the-graph) ·
+[4. Ask questions](#4-ask-questions) ·
+[5. Chat with a CSV](#5-chat-with-a-csv) ·
+[6. Measure the quality](#6-measure-the-quality) ·
+[7. Manage the workspace](#7-manage-the-workspace) ·
+[8. Look inside](#8-look-inside) ·
+[9. Monitor it](#9-monitor-it)
+
+Streamlit draws every page and FastAPI answers every request. **Behind it** names the other services that take part, and
+**How it works** explains what they do.
+
+### 1. Sign in
+
+Create an account, or start with the demo workspace. Every new account gets its own private workspace, and the home page
+shows what to do first.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/login.png" alt="Sign-in page with the login form and the button Create demo workspace" width="100%">
+<br><b>Sign-in page.</b> Log in, register, or create the demo workspace with one click.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/home.png" alt="Home page with document and graph counts, three first steps, and links to all tools" width="100%">
+<br><b>Home.</b> Three first steps, all tools, and a short picture of how the agent answers.
+</td>
+</tr>
+</table>
+
+> **Behind it:** PostgreSQL · Redis
+>
+> **How it works:** Passwords are stored as Argon2 hashes. After login the app holds a short-lived access token and a
+> refresh token that is replaced every time it is used. Users and workspaces live in PostgreSQL, and Redis limits how
+> often someone can try to log in. *Sign in with Google* appears once you configure it.
+
+### 2. Upload documents
+
+Add PDF, Word, text or Markdown files and watch each step of the processing. You can limit a document to certain groups
+of people.
+
+<p align="center">
+  <img src="docs/images/document-processing.png" alt="Documents page while a PDF is processed: seven steps are done and graph construction is running at 85 percent" width="100%">
+  <br>
+  <sub>A 56-page PDF on its way into the graph.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/documents.png" alt="Document list with four processed files, their chunks, entities, relationships and access groups, and the details of architecture.pdf" width="100%">
+  <br>
+  <sub>What came out of each file. Only admins and the group <i>engineering</i> can see <code>architecture.pdf</code>.</sub>
+</p>
+
+> **Behind it:** Redis · Celery worker · Neo4j · PostgreSQL
+>
+> **How it works:** The API saves the file, puts a job in the Redis queue and answers at once. A Celery worker then reads
+> the text (scanned pages go through Tesseract OCR), splits it into chunks, finds entities and relationships, merges
+> duplicates, and writes the graph, the chunks and their embeddings to Neo4j. Temporary failures are retried.
+
+### 3. Explore the graph
+
+See who works on what, and which project uses which technology. Search for an entity, focus on it, and open its details.
+
+<p align="center">
+  <img src="docs/images/knowledge-graph.png" alt="Knowledge Graph page: people, projects, technologies, departments and a company, connected by labelled arrows" width="100%">
+  <br>
+  <sub>The graph built from the four sample documents.</sub>
+</p>
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/entity-details.png" alt="Details of the entity Neo4j: its relationships, connected entities, and the passages that mention it" width="100%">
+<br><b>Every fact has a source.</b> The relationships of an entity, next to the passages that mention it.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/graph-curation.png" alt="Curate panel with tabs to edit, merge and delete entities and to change relationships" width="100%">
+<br><b>Mistakes can be fixed.</b> Admins rename, merge or delete entities, and add or remove relationships.
+</td>
+</tr>
+</table>
+
+<p align="center">
+  <img src="docs/images/knowledge-graph-large.png" alt="Knowledge Graph page for a 56-page PDF with 348 entities and 1,040 relationships" width="100%">
+  <br>
+  <sub>A larger example: one 56-page PDF gave 348 entities and 1,040 relationships. The page draws 300 relationships
+  unless you raise the limit under <i>More options</i>.</sub>
+</p>
+
+> **Behind it:** Neo4j
+>
+> **How it works:** Neo4j keeps the graph, the text chunks and the embeddings together. Every query is limited to your
+> workspace and to the documents you are allowed to see. The types of entities and relationships come from a fixed list,
+> so a model cannot invent new ones. Renames, merges and relationships you add survive when a document is processed
+> again. The page draws the graph with vis.js.
+
+### 4. Ask questions
+
+Each answer comes with numbered sources, as in the [first picture](#agentic-graphrag) on this page. Open *Evidence and
+reasoning* below an answer to see the graph facts, the text chunks and every step of the agent.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/chat-follow-up.png" alt="Follow-up question What technologies does that project use, answered with four technologies and two sources" width="100%">
+<br><b>It remembers the conversation.</b> "That project" is understood as Project Alpha.
+<br><br>
+<img src="docs/images/graph-facts.png" alt="Graph facts tab: twelve facts such as Amit WORKS_ON Project Alpha, each with hops and a score" width="100%">
+<br><b>It shows the facts it used.</b> Each graph fact has its distance in hops and a score.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/chat-not-enough-evidence.png" alt="Question about the budget of Project Beta: the agent rewrites the question three times and then says it does not have enough information" width="100%">
+<br><b>It admits when it does not know.</b> No document mentions a budget, so the agent rewrote the question, searched
+three more times, and then said so.
+</td>
+</tr>
+</table>
+
+> **Behind it:** LangGraph agent · model provider · Neo4j · Redis · PostgreSQL
+>
+> **How it works:** An agent with nine nodes analyses the question, chooses vector, graph or hybrid search, and grades
+> what it found. If the evidence is weak, it rewrites the question and searches again, at most three times. Then it
+> writes the answer and checks it against the sources. The page shows each step while it happens. PostgreSQL stores the
+> conversation. Redis keeps recent answers, so opening a chat with the same question again is fast. More in
+> [Agent workflow](#agent-workflow).
+
+### 5. Chat with a CSV
+
+Upload a table and ask about it in plain words. You get the answer, a chart, the result table, and the SQL behind it,
+which you can edit and run again. To try it, use `backend/data/datasets/employees.csv`.
+
+<p align="center">
+  <img src="docs/images/chat-with-csv.png" alt="Chat with CSV page: average annual salary by department as a bar chart, a table and the SQL query" width="80%">
+</p>
+
+> **Behind it:** DuckDB, inside the API process
+>
+> **How it works:** The question becomes one `SELECT` statement. DuckDB's own parser checks it first, and then it runs in
+> an in-memory DuckDB that cannot reach files or the network, with a limit of 15 seconds and 200 result rows. The
+> database calculates the numbers, so they are exact and not a model's guess. More in
+> [Chat with CSV](#chat-with-csv-vs-uploading-a-csv-as-a-document).
+
+### 6. Measure the quality
+
+Compare plain vector search, graph search and the agent on the same 38 questions. The page shows accuracy, faithfulness,
+recall and speed, in total and for each kind of question.
+
+<p align="center">
+  <img src="docs/images/evaluation.png" alt="Evaluation page comparing Vector RAG, GraphRAG and Agentic GraphRAG in a table and three charts" width="100%">
+  <br>
+  <sub>In this run the agent reached an accuracy of 1.00, vector search alone 0.71 and graph search alone 0.58.</sub>
+</p>
+
+> **Behind it:** Redis · Celery worker · Neo4j · PostgreSQL
+>
+> **How it works:** The comparison runs as a background job, and the results are saved in PostgreSQL. Read this run as a
+> demonstration: it uses the offline mode, whose rules were developed on these sample documents. Response times depend on
+> your machine. More in [Evaluation](#evaluation).
+
+### 7. Manage the workspace
+
+Everyone sees the dashboard and the settings. Admins also manage people, groups, feedback and connectors.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/dashboard.png" alt="Dashboard with document counts, graph size, entities and relationships by type, and recent activity" width="100%">
+<br><b>Dashboard.</b> Documents, the size of the graph, and recent activity.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/settings.png" alt="Settings page with service health, workspace usage, active models and features" width="100%">
+<br><b>Settings.</b> Service health, usage limits, active models and features.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/users-and-groups.png" alt="Users and groups page: five users with roles and groups, and forms to edit and add a user" width="100%">
+<br><b>Users and groups.</b> Groups decide who can see a restricted document.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/answer-feedback.png" alt="Answer feedback tab listing rated questions, with a button to export the not-helpful ones" width="100%">
+<br><b>Answer feedback.</b> Questions rated "Not helpful" can be exported as new test questions.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/connectors.png" alt="Connectors page with the four setup steps and the form to connect a Google Drive folder" width="100%">
+<br><b>Connectors.</b> Keep a Google Drive folder in sync with the graph.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/light-theme.png" alt="The chat page in the light theme" width="100%">
+<br><b>Light theme.</b> The app follows your system, or you choose light or dark.
+</td>
+</tr>
+</table>
+
+> **Behind it:** PostgreSQL · Neo4j · Celery beat · Celery worker
+>
+> **How it works:** Groups are applied inside every Neo4j query, so a restricted document stays hidden in search, in chat
+> and in the graph. Celery beat starts the Google Drive sync every hour and the worker does it. The Google key is
+> encrypted before it is stored.
+
+### 8. Look inside
+
+Everything the app does goes through the API, and the API documents itself. You can also open the graph directly in
+Neo4j.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/api-docs.png" alt="Swagger page of the API with the chat endpoints expanded" width="100%">
+<br><b>API docs</b> at <code>localhost:8000/docs</code>. Click <i>Authorize</i> and try each endpoint.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/neo4j-browser.png" alt="Neo4j Browser showing one document, its four chunks and the eleven entities they mention" width="100%">
+<br><b>Neo4j Browser</b> at <code>localhost:7474</code>. Log in as <code>neo4j</code> with the password from your
+<code>.env</code>. The picture shows one document, its four chunks and the entities they mention:
+<pre>
+MATCH path =
+  (:Document {filename: 'architecture.pdf'})
+  -[:CONTAINS]-&gt;(:Chunk)
+  -[:MENTIONS]-&gt;(:Entity)
+RETURN path
+</pre>
+</td>
+</tr>
+</table>
+
+> **Behind it:** FastAPI · Neo4j
+>
+> **How it works:** FastAPI builds the documentation from the code, so it always matches the version you run. The pages of
+> the app use exactly these endpoints.
+
+### 9. Monitor it
+
+Jaeger, Prometheus and Grafana are optional. This starts them next to the app:
+
+```bash
+OTEL_ENABLED=true docker compose --profile observability up -d
+```
+
+<p align="center">
+  <img src="docs/images/grafana.png" alt="Grafana dashboard with request rate, response times, chat turns by strategy, cache hits, jobs and feedback" width="100%">
+  <br>
+  <sub>Grafana at <code>localhost:3000</code> with generated example traffic. Log in as <code>admin</code> with
+  <code>GRAFANA_ADMIN_PASSWORD</code> (<code>admin</code> if you did not set it).</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/jaeger.png" alt="Jaeger trace of one chat request: the agent steps and the Redis calls as bars on a time line" width="100%">
+  <br>
+  <sub>Jaeger at <code>localhost:16686</code>: one chat request, with a bar for each step of the agent.</sub>
+</p>
+
+> **Behind it:** Prometheus · Grafana · Jaeger
+>
+> **How it works:** Prometheus collects numbers from the `/metrics` address of the API, and Grafana draws them.
+> OpenTelemetry sends the trace of each request to Jaeger. Chat questions and document text are in neither of them; words
+> you type into the graph search do appear in the traces, as part of the request address. *5xx ratio* says "No data"
+> until the first server error, and the token chart stays at 0 in offline mode.
+
+---
+
+## Services
+
+`docker compose up` starts seven containers. The three monitoring containers are optional.
+
+| Service | What it does here | Where in the code |
+|---|---|---|
+| **Streamlit** (`frontend`, port 8501) | Draws the ten pages of the app. It holds no business logic and talks only to the API. | [frontend/pages/](frontend/pages/), [frontend/services/api_client.py](frontend/services/api_client.py) |
+| **FastAPI** (`backend`, port 8000) | The REST API: login, permissions, uploads, streamed answers. The agent and DuckDB run inside it. | [backend/app/api/](backend/app/api/), [backend/app/services/](backend/app/services/) |
+| **Celery worker** (`celery-worker`) | Does the slow work in the background: reading documents, building the graph, evaluations, Google Drive sync. | [backend/app/workers/](backend/app/workers/), [backend/app/ingestion/](backend/app/ingestion/) |
+| **Celery beat** (`celery-beat`) | The clock: starts the Google Drive sync every hour. | [backend/app/workers/celery_app.py](backend/app/workers/celery_app.py) |
+| **Neo4j 5** (`neo4j`, port 7474) | Stores the knowledge graph, the text chunks and the embeddings, with an HNSW vector index and full-text indexes. | [backend/app/graph/](backend/app/graph/), [backend/app/retrieval/](backend/app/retrieval/) |
+| **PostgreSQL 16** (`postgres`) | Stores users, workspaces, documents, jobs, conversations, agent memory, feedback, evaluations and the audit log. | [backend/app/models/](backend/app/models/), [backend/alembic/](backend/alembic/) |
+| **Redis 7** (`redis`) | The job queue for Celery, cached answers and embeddings, rate limits and revoked tokens. | [backend/app/db/redis.py](backend/app/db/redis.py) |
+| **Prometheus**, **Grafana**, **Jaeger** (optional, ports 9090, 3000, 16686) | Metrics, dashboards and traces. | [observability/](observability/), [backend/app/core/telemetry.py](backend/app/core/telemetry.py), [backend/app/core/metrics.py](backend/app/core/metrics.py) |
+
+These parts are not containers. They run inside the API, and the worker uses the agent and the model provider too:
+
+| Part | What it does here | Where in the code |
+|---|---|---|
+| **LangGraph agent** | Chooses the search, grades the evidence, writes the answer and checks it. | [backend/app/agents/](backend/app/agents/) |
+| **Model provider** | OpenAI, Amazon Bedrock, any OpenAI-compatible server, or the offline mode, called through LangChain. Pydantic validates what the model returns. | [backend/app/llm/](backend/app/llm/) |
+| **DuckDB** | Runs the SQL for *Chat with CSV* in a sandbox. | [backend/app/datasets/](backend/app/datasets/) |
+
+The backend is Python 3.11 with Pydantic v2, SQLAlchemy 2 and Alembic migrations, and it writes JSON logs with a request
+id. Images, health checks and the start order are in [Docker setup](#docker-setup).
+
+### How the services work together
+
+**When you upload a document**, the API answers at once and the worker does the rest:
+
+```mermaid
+sequenceDiagram
+    participant UI as Streamlit
+    participant API as FastAPI
+    participant P as PostgreSQL
+    participant R as Redis
+    participant W as Celery worker
+    participant N as Neo4j
+
+    UI->>API: POST /documents/upload
+    API->>P: Save document and job
+    API->>R: Put the job in the queue
+    API-->>UI: 202 Accepted
+    R->>W: Next job
+    W->>W: Read, chunk, extract, merge
+    W->>N: Write graph, chunks, embeddings
+    W->>P: Update the progress
+    UI->>API: Ask for the progress
+```
+
+**When you ask a question**, the agent searches until the evidence is good enough:
+
+```mermaid
+sequenceDiagram
+    participant UI as Streamlit
+    participant API as FastAPI + agent
+    participant R as Redis
+    participant N as Neo4j
+    participant P as PostgreSQL
+
+    UI->>API: POST /chat/stream
+    API->>R: Check rate limit and cached answers
+    loop At most 3 retries
+        API->>N: Vector, graph or hybrid search
+        API->>API: Grade the evidence
+        API-->>UI: Show the step
+    end
+    API->>API: Write and verify the answer
+    API->>P: Save the message and the memory
+    API-->>UI: Answer with sources
+```
+
+---
+
+## Contents
+
+* **Start here:** [Quick start](#quick-start) · [Choose a model provider](#choose-a-model-provider) · [Project tour](#project-tour) · [Services](#services)
+* **Design:** [Architecture](#architecture) · [System design](#system-design) · [Features](#features) · [Folder structure](#folder-structure) · [Graph schema](#graph-schema)
+* **Setup:** [Installation](#installation) · [Environment variables](#environment-variables) · [Docker](#docker-setup) · [PostgreSQL](#postgresql-setup) · [Neo4j](#neo4j-setup) · [Redis](#redis-setup)
+* **How it works:** [GraphRAG](#graphrag-explanation) · [Vector search](#vector-search-explanation) · [Hybrid search](#hybrid-search-explanation) · [Agent workflow](#agent-workflow) · [LangGraph](#langgraph-explanation) · [Streamlit](#streamlit-explanation)
+* **API and quality:** [API](#api-documentation) · [Evaluation](#evaluation) · [Testing](#testing)
+* **In production:** [Security](#security) · [Scaling](#scaling) · [Deployment](#deployment) · [Known limitations](#known-limitations) · [Future improvements](#future-improvements)
+* **More:** [License](#license) · [ARCHITECTURE.md](ARCHITECTURE.md), a long walk-through of the internals in Hinglish
 
 ---
 
@@ -143,7 +513,7 @@ flowchart TB
 * Conversation memory ("that project" → *Project Alpha*) persisted with LangGraph's Postgres checkpointer.
 * SSE streaming of agent progress, tokens, citations and verification.
 * Streamlit UI: login/register, dashboard, documents with live pipeline progress, ChatGPT-style chat with agent trace,
-  interactive knowledge graph explorer, evaluation dashboard, settings.
+  interactive knowledge graph explorer, evaluation dashboard, settings. Branded theme with a light / dark / auto switch.
 * Evaluation harness (38 questions, 6 categories) comparing Vector RAG vs GraphRAG vs Agentic GraphRAG, with an
   optional **LLM-as-judge** (correctness + faithfulness) when an LLM is configured.
 
@@ -161,7 +531,7 @@ flowchart TB
 | **Chat with CSV** | Upload a CSV; questions become one validated, read-only SQL query run in a sandboxed DuckDB. Answer, SQL (editable), table, and chart are returned. | `app/datasets/`, *Chat with CSV* page |
 | **Google Drive connector** | Sync a shared folder (service account, key Fernet-encrypted at rest) incrementally: new and changed files are ingested, files deleted in Drive are removed. Hourly via `celery-beat`. | `app/connectors/`, *Connectors* page |
 | **Graph curation** | Admins rename, re-type, describe, merge, and delete entities, and add (schema-validated) or delete relationships. Edits are audited, invalidate caches, and survive re-ingestion. | `graph/editor.py`, Knowledge Graph page |
-| **Observability** | OpenTelemetry traces (FastAPI, SQLAlchemy, Redis, httpx, Celery, one span per agent node), Prometheus `/metrics`, a provisioned Grafana dashboard, LangSmith pass-through. | `core/telemetry.py`, `observability/` |
+| **Observability** | OpenTelemetry traces (FastAPI, Redis, httpx, Celery, one span per agent node), Prometheus `/metrics`, a provisioned Grafana dashboard, LangSmith pass-through. | `core/telemetry.py`, `observability/` |
 | **Sign in with Google** | OIDC authorization code + PKCE. Workspace domains join their tenant automatically; existing accounts are linked by verified email. | `services/google_login.py` |
 
 #### Chat with CSV vs. uploading a CSV as a document
@@ -190,8 +560,9 @@ You get the answer, the SQL (editable and re-runnable), the result table (downlo
 │   │   ├── core/                   config, logging (JSON + redaction), security (JWT/argon2), dependencies, errors, container,
 │   │   │                           access (document ACL scopes), crypto (Fernet), metrics (Prometheus), telemetry (OpenTelemetry)
 │   │   ├── api/                    auth (+ Google OIDC), documents, chat (JSON + SSE, feedback, export), search & graph,
-│   │   │                           graph_admin (curation), datasets, connectors, evaluation, health (+ /metrics)
-│   │   ├── models/                 SQLAlchemy models: tenant, user (+refresh tokens), document, job, conversation, message, evaluation, audit
+│   │   │                           graph_admin (curation), datasets, connectors, evaluation, demo, health (+ /metrics)
+│   │   ├── models/                 SQLAlchemy models: tenant, user (+refresh tokens), document, job, conversation, message, feedback,
+│   │   │                           dataset, connector, evaluation, audit
 │   │   ├── schemas/                Pydantic request/response models
 │   │   ├── db/                     postgres (async + sync engines), neo4j drivers & schema, redis (tenant cache, rate limiter)
 │   │   ├── ingestion/              loader, parser, chunker, metadata, entity/relationship extraction, entity resolver, embedding, pipeline
@@ -200,10 +571,12 @@ You get the answer, the SQL (editable and re-runnable), the result table (downlo
 │   │   ├── connectors/             google_drive (service-account client), sync (incremental)
 │   │   ├── retrieval/              vector, graph, hybrid, reranker, retriever (facade + cache), query_parsing, types
 │   │   ├── agents/                 state, workflow (LangGraph), router (query analyzer), nodes/, tools/
-│   │   ├── llm/                    OpenAI-compatible client: structured output, streaming, timeouts, usage tracking
-│   │   ├── services/               document, chat, search, evaluation, auth, google_login, feedback, export, audit
+│   │   ├── llm/                    OpenAI-compatible and Bedrock client: structured output, streaming, timeouts, usage tracking;
+│   │   │                           safety (fences untrusted text in prompts)
+│   │   ├── services/               document, chat, search, evaluation, auth, account_tokens, google_login, mailer, quotas, feedback,
+│   │   │                           export, demo_setup, audit
 │   │   ├── workers/                celery_app (+ beat schedule), tasks (ingestion, evaluation, connector sync)
-│   │   ├── scripts/                generate_samples, seed_demo
+│   │   ├── scripts/                generate_samples, generate_load_test_data, reindex_embeddings, seed_demo
 │   │   └── utils/                  text, tokens, ids
 │   ├── alembic/                    migrations
 │   ├── data/samples/               sample enterprise corpus (PDF, DOCX, MD, TXT)
@@ -214,20 +587,25 @@ You get the answer, the SQL (editable and re-runnable), the result table (downlo
 │   ├── requirements.txt
 │   └── Dockerfile
 ├── frontend/
-│   ├── app.py                      entry point: login/register, st.navigation
+│   ├── app.py                      entry point: login/register, home page, st.navigation
 │   ├── pages/                      1_Dashboard, 2_Documents, 3_Chat, 4_Knowledge_Graph, 5_Evaluation, 6_Settings,
 │   │                               7_Chat_with_CSV, 8_Users (admin), 9_Connectors (admin)
-│   ├── components/                 chat, citations, graph (pyvis), agent_status
+│   ├── components/                 ui (design layer), charts, graph (pyvis), chat, citations, agent_status
+│   ├── assets/                     logo, wordmark, favicon
+│   ├── .streamlit/config.toml      theme (light + dark), upload limit
 │   ├── services/api_client.py      the only way the UI talks to the backend
 │   ├── utils/session.py            session-state auth helpers
 │   ├── requirements.txt
 │   └── Dockerfile
+├── docs/images/                    screenshots used in this README
 ├── neo4j/                          schema.cypher, seed.cypher
 ├── observability/                  prometheus.yml, grafana provisioning + dashboard
 ├── tests/e2e/                      system tests against the running docker stack
 ├── docker-compose.yml
 ├── .env.example
 ├── Makefile
+├── ARCHITECTURE.md                 long walk-through of the internals (in Hinglish)
+├── LICENSE
 └── README.md
 ```
 
@@ -283,10 +661,9 @@ All configuration is environment-based (`backend/app/core/config.py`); secrets a
 | `RERANKER` | `score` | `none` \| `score` \| `cross_encoder` (optional `sentence-transformers`) |
 | `AGENT_MAX_RETRIES` | `3` | Query-rewrite budget |
 | `CORS_ORIGINS` | `http://localhost:8501` | Comma-separated; wildcards rejected in production |
-| `REQUIRE_EMAIL_VERIFICATION` | `true` | Unverified accounts can only see `/auth/me`, log out and resend the link |
-| `MAIL_BACKEND` / `MAIL_FROM` | `outbox` | `smtp` (required in production) \| `outbox` (`.eml` files, `make mail`) \| `disabled` |
+| `MAIL_BACKEND` / `MAIL_FROM` | `outbox` | Mail only carries password-reset links. `smtp` (delivers them) \| `outbox` (`.eml` files, `make mail`) \| `disabled` |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_STARTTLS` / `SMTP_SSL` | – / `587` | Outgoing mail server |
-| `EMAIL_VERIFICATION_TTL_HOURS` / `PASSWORD_RESET_TTL_MINUTES` | `24` / `30` | Link lifetimes (single use) |
+| `PASSWORD_RESET_TTL_MINUTES` | `30` | Reset-link lifetime (single use) |
 | `RATE_LIMIT_FAIL_OPEN` | `false` | `false` = rate-limited endpoints and quota checks return 503 when Redis is down |
 | `QUOTA_MAX_DOCUMENTS` / `QUOTA_MAX_DATASETS` / `QUOTA_MAX_STORAGE_MB` | `1000` / `100` / `2048` | Per-workspace storage limits (0 = unlimited) |
 | `QUOTA_DAILY_QUESTIONS` / `QUOTA_DAILY_LLM_TOKENS` | `2000` / `2000000` | Per-workspace daily limits (chat + Chat-with-CSV; reset 00:00 UTC) |
@@ -305,8 +682,8 @@ All configuration is environment-based (`backend/app/core/config.py`); secrets a
 | `METRICS_ENABLED` / `METRICS_TOKEN` | `true` / – | Prometheus `/metrics`; optional bearer token |
 | `LANGSMITH_TRACING` / `LANGSMITH_API_KEY` / `LANGSMITH_PROJECT` | `false` | LangChain/LangGraph traces to LangSmith (sends prompts, including document excerpts, to LangSmith; opt in deliberately) |
 
-Switching embedding providers changes vector dimensions; re-create the Neo4j vector index (or use a fresh volume)
-and re-ingest when you do.
+Switching embedding providers changes the vector dimensions. If documents are already indexed, run `make reindex` once
+afterwards (see [Choose a model provider](#choose-a-model-provider)).
 
 ## Docker setup
 
@@ -330,14 +707,17 @@ request rate, 5xx ratio, chat p95, cache hit ratio, latency by route, turns by s
 jobs, CSV queries, feedback). Set `OTEL_ENABLED=true` to send traces. Metric labels are bounded (route templates,
 strategy, status), never tenant ids, users or text. The API runs Prometheus in multiprocess mode across uvicorn workers.
 
+Behind a TLS-intercepting corporate proxy, pass its CA to the image build (mounted only during `pip install`, never
+stored in a layer): `BUILD_CA_FILE=/path/to/ca.pem docker compose build`.
+
 **No Tesseract mirror reachable?** Build with `INSTALL_OCR=false docker compose up --build`; scanned pages are then
 skipped and *Settings* shows OCR as off.
 
 ## PostgreSQL setup
 
-Schema is managed by Alembic (`0001_initial_schema.py`, `0002_features.py`) and applied automatically when the
-backend starts (`alembic upgrade head`; also `make migrate`). Tables: `tenants`, `users`, `refresh_tokens`,
-`documents`, `ingestion_jobs`, `conversations`, `messages`, `message_feedback`, `datasets`, `connectors`,
+Schema is managed by Alembic (`0001_initial_schema.py`, `0002_features.py`, `0003_account_security.py`) and applied
+automatically when the backend starts (`alembic upgrade head`; also `make migrate`). Tables: `tenants`, `users`,
+`refresh_tokens`, `documents`, `ingestion_jobs`, `conversations`, `messages`, `message_feedback`, `datasets`, `connectors`,
 `evaluation_runs`, `evaluation_results`, `audit_logs`, plus
 LangGraph's checkpoint tables (created by `AsyncPostgresSaver.setup()`). All tenant-owned tables index `tenant_id`;
 `documents` has a `(tenant_id, checksum)` unique constraint for de-duplication.
@@ -376,7 +756,6 @@ Interactive docs at **`/docs`** (Swagger, with descriptions and examples) and `/
 | POST / GET | `/evaluation/run` · `/evaluation/results` · `/evaluation/dataset` | Benchmark |
 | GET | `/health` · `/health/ready` · `/settings` | Probes · public (non-secret) config |
 | GET / PATCH | `/auth/users` · `/auth/users/{id}` | Admin: list users · change role, groups, active |
-| POST | `/auth/verify-email/send` · `/auth/verify-email/confirm` | Resend / confirm the email-verification link |
 | POST | `/auth/password/forgot` · `/auth/password/reset` | Password recovery by email (single-use link; signs out everywhere) |
 | PUT · GET | `/auth/tenant/sso-domain` · `/auth/tenant/usage` | Admin: claim/release Google Workspace domain · workspace usage & limits |
 | GET | `/auth/providers` · `/auth/google/login` · `/auth/google/callback` · POST `/auth/google/exchange` | Sign in with Google (OIDC + PKCE, single-use code) |
@@ -533,9 +912,9 @@ consistent `APIError`, transparent token refresh, SSE parsing). Tokens live only
 |---|---|
 | Login / Register | Creates a tenant workspace or logs in |
 | Dashboard | Total/processed/processing/failed documents, entities, relationships, chunks, conversations, charts, recent activity |
-| Documents | Multi-file upload, live ingestion pipeline (Parsing → … → Completed), metadata, reprocess, delete |
-| Chat | `st.chat_message`/`st.chat_input`, live agent status (`st.status`), streamed tokens, answer, expandable sources, graph evidence, retrieved chunks, strategy, confidence and an agent trace |
-| Knowledge Graph | Interactive pyvis/vis.js graph (self-contained, sandboxed `data:` iframe), entity search, details, neighbours, relationships, source documents |
+| Documents | Multi-file upload, live ingestion stepper (Parsing → … → Completed), status filter, a clickable table with a detail card (metadata, reprocess, delete, access) |
+| Chat | `st.chat_message`/`st.chat_input`, example questions on an empty chat, live agent status (`st.status`), streamed tokens, answer with numbered source chips, strategy / confidence / latency chips, and one evidence panel (sources, graph facts, retrieved chunks, agent trace) |
+| Knowledge Graph | Interactive pyvis/vis.js graph coloured by entity type with a legend (self-contained, sandboxed `data:` iframe), entity search, focus and depth controls, details, neighbours, relationships, source documents |
 | Evaluation | Run benchmarks; accuracy, faithfulness, context relevance, recall, latency, tokens; per-system and per-category charts |
 | Chat with CSV | Upload CSVs, column profile + preview, ask questions, see answer, chart, table and the SQL; edit & re-run SQL |
 | Settings | Effective non-secret configuration, feature flags and service health |
@@ -545,6 +924,17 @@ consistent `APIError`, transparent token refresh, SSE parsing). Tokens live only
 The login page shows **Sign in with Google** when it is configured. The Chat page adds 👍/👎 per answer and
 Markdown/PDF export. Documents accept access groups on upload (admins can change them later). The Knowledge Graph page
 has a **Curate** panel for admins.
+
+**Look and feel.** The theme lives in `frontend/.streamlit/config.toml`, in a light and a dark variant. An
+**Auto / Light / Dark** switch (sidebar, or the top-right corner of the sign-in page) lets each person choose; *Auto*
+follows the device and the choice is remembered in a browser cookie (`ui_theme`). It flips the whole UI at once
+without a reload. That relies on Streamlit 1.64 internals (keep the version pinned) and on inline scripts being allowed
+by any proxy in front of the app; *Auto* overrides nothing, so it is always safe.
+`components/ui.py` is the shared design layer (page setup, chips, empty states, KPI tiles, the ingestion stepper,
+usage meters) and `components/charts.py` draws the charts with one fixed colour per system. Status is never shown by
+colour alone (always an icon and a word), and destructive actions (delete document, dataset, chat or connector) ask in
+a modal that names the item. After changing anything in `frontend/components/`, restart the Streamlit server; page
+files reload on their own.
 
 ## Evaluation
 
@@ -649,15 +1039,16 @@ against the Docker stack.
   2-minute code instead); optional domain allow-list.
 * **Graph curation**: admin-only, schema-validated, one transaction per edit, audited.
 * **Account security**:
-  * Email ownership is verified before a workspace can be used.
+  * Sign-up and login have no email step: nothing is sent when an account is created. Signing up does not prove the
+    mailbox, so the address stays unverified until a password reset or a Google sign-in proves it.
   * "Forgot password" sends a single-use, 30-minute link and gives the same response whether or not the account
     exists.
   * A password reset signs the account out everywhere. Every access and refresh token issued before it is
     rejected.
-  * Verification and reset tokens are stored only as hashes in Redis.
-* **No pre-account hijacking**: Google sign-in links only to an account whose email is already verified. Someone
-  who registers (or, as another workspace's admin, creates) an account with your address can't capture your Google
-  identity.
+  * Reset tokens are stored only as hashes in Redis.
+* **No pre-account hijacking**: Google sign-in links only to an account whose email ownership is already proven (by a
+  password-reset link or an earlier Google sign-in). Someone who registers (or, as another workspace's admin, creates)
+  an account with your address can't capture your Google identity.
 * **Workspace domains** are never claimed automatically. An admin claims one explicitly, and only after signing in
   with a Google Workspace account of that domain. Public mail domains are refused, a domain belongs to one workspace,
   and people joining through it become members.
@@ -717,10 +1108,14 @@ The design targets 10k+ users, millions of chunks and high chat concurrency:
   citations reference sections.
 * Uploads are stored on a shared volume; multi-node deployments should use object storage.
 * Neo4j Community has no role-based access control or multi-database; tenant isolation is enforced in the application.
-* An unverified self-registration can block Google sign-in for its address until the real owner uses "Forgot
-  password" (which proves the mailbox and takes the account over). The squatter can't hijack the account.
+* Password sign-up does not verify the email address, so anyone can register an address they don't own. Such an
+  account blocks Google sign-in for that address until the real owner uses "Forgot password" (which proves the
+  mailbox and takes the account over). The squatter can't hijack the account.
 * The access-token denylist fails open if Redis is unavailable (bounded by the 30-minute access-token lifetime);
   refresh tokens are always checked in PostgreSQL.
+* **Tracing** (`OTEL_ENABLED=true`): every API span is stored twice, because the pinned FastAPI version adds its own
+  exporter next to the one of the app. The Jaeger picture in the tour was taken with only one of them active. Database
+  queries are not traced: the OpenTelemetry package for SQLAlchemy does not support the pinned SQLAlchemy 2.1 yet.
 
 ## Future improvements
 
@@ -731,3 +1126,12 @@ The design targets 10k+ users, millions of chunks and high chat concurrency:
 * Per-tenant quotas and usage billing; SAML/other OIDC providers; mirroring Drive sharing into access groups.
 * More connectors (SharePoint, Confluence, Notion, S3).
 * Cross-encoder reranking as a separate GPU-backed service.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
+
+**Topics:** `graphrag` `rag` `knowledge-graph` `langgraph` `langchain` `neo4j` `fastapi` `streamlit` `llm`
+`ai-agent` `amazon-bedrock` `openai` `multi-tenant` `text-to-sql` `python`

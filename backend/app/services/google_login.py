@@ -153,8 +153,8 @@ class GoogleLogin:
                 # linking it would hand the real owner's Google identity to that workspace (pre-account hijacking).
                 if not user.email_verified:
                     raise GoogleLoginError(
-                        "An account with this email exists but its address was never verified. Use the link in "
-                        "its verification email, or 'Forgot password', then sign in with Google.",
+                        "An account with this email exists but its address was never verified. Use 'Forgot "
+                        "password' to prove you own the mailbox, then sign in with Google.",
                         code="ACCOUNT_EXISTS_UNVERIFIED")
                 user.google_sub = sub
                 record_audit(self.db, "auth.google_linked", tenant_id=user.tenant_id, user_id=user.id)

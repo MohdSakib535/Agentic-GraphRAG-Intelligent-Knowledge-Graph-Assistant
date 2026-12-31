@@ -17,7 +17,6 @@ from app.core.dependencies import (
     DBSession,
     RateLimit,
     SettingsDep,
-    UnverifiedUserDep,
     require_admin,
 )
 from app.core.errors import AppError
@@ -36,7 +35,6 @@ from app.schemas.auth import (
     ResetPasswordRequest,
     SSODomainRequest,
     TenantOut,
-    TokenRequest,
     TokenResponse,
     UpdateUserRequest,
     UserOut,
@@ -73,14 +71,14 @@ async def refresh(body: RefreshRequest, db: DBSession, settings: SettingsDep) ->
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, summary="Log out")
-async def logout(body: LogoutRequest, user: UnverifiedUserDep, db: DBSession, settings: SettingsDep) -> None:
+async def logout(body: LogoutRequest, user: CurrentUserDep, db: DBSession, settings: SettingsDep) -> None:
     """Revokes the current access token (until it expires) and the supplied refresh token."""
     await AuthService(db, settings).logout(user.id, user.tenant_id, user.token_jti, user.token_expires_at,
                                            body.refresh_token)
 
 
 @router.get("/me", response_model=MeResponse, summary="Current user and tenant")
-async def me(user: UnverifiedUserDep, db: DBSession) -> MeResponse:
+async def me(user: CurrentUserDep, db: DBSession) -> MeResponse:
     db_user = await db.get(User, user.id)
     tenant = await db.get(Tenant, user.tenant_id)
     return MeResponse(user=UserOut.model_validate(db_user), tenant=TenantOut.model_validate(tenant))
@@ -116,8 +114,7 @@ class SSOExchangeRequest(BaseModel):
 
 @router.get("/providers", summary="Sign-in methods available on this deployment (public)")
 async def providers(settings: SettingsDep) -> dict[str, bool]:
-    return {"password": True, "google": settings.google_login_enabled,
-            "email_verification_required": settings.require_email_verification}
+    return {"password": True, "google": settings.google_login_enabled}
 
 
 @router.get("/google/login", dependencies=[auth_rate_limit], summary="Start Sign in with Google (browser redirect)")
@@ -149,22 +146,7 @@ async def google_exchange(body: SSOExchangeRequest, db: DBSession, settings: Set
     return AuthResponse(**tokens.model_dump(), user=UserOut.model_validate(user))
 
 
-# ------------------------------------------------------------------ email verification & password reset
-@router.post("/verify-email/send", status_code=status.HTTP_202_ACCEPTED, dependencies=[auth_rate_limit],
-             summary="Email me a new verification link")
-async def resend_verification(user: UnverifiedUserDep, db: DBSession, settings: SettingsDep) -> dict[str, str]:
-    db_user = await db.get(User, user.id)
-    if db_user is not None and not db_user.email_verified:
-        await AuthService(db, settings).send_verification(db_user)
-    return {"status": "sent" if db_user is not None and not db_user.email_verified else "already_verified"}
-
-
-@router.post("/verify-email/confirm", response_model=UserOut, dependencies=[auth_rate_limit],
-             summary="Confirm an email address with the token from the email")
-async def confirm_email(body: TokenRequest, db: DBSession, settings: SettingsDep) -> UserOut:
-    return UserOut.model_validate(await AuthService(db, settings).confirm_email(body.token))
-
-
+# ------------------------------------------------------------------ password reset
 @router.post("/password/forgot", status_code=status.HTTP_202_ACCEPTED, dependencies=[auth_rate_limit],
              summary="Email a password-reset link")
 async def forgot_password(body: EmailRequest, db: DBSession, settings: SettingsDep) -> dict[str, str]:

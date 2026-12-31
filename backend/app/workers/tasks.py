@@ -89,9 +89,18 @@ def ingest_document(self: Task, job_id: str) -> dict[str, Any]:
         history.append({"stage": str(stage), "at": datetime.now(UTC).isoformat(), **detail})
         _update_job(job_uuid, stage=str(stage), progress=STAGE_PROGRESS.get(stage, 0), stage_history=list(history))
 
+    stage_order = sorted(STAGE_PROGRESS.items(), key=lambda kv: kv[1])
+
+    def on_progress(stage: str, done: int, total: int) -> None:
+        # Move the bar between this stage's start and the next stage's start as chunks complete.
+        start = STAGE_PROGRESS.get(stage, 0)
+        nxt = next((p for _, p in stage_order if p > start), start)
+        _update_job(job_uuid, progress=start + int((nxt - start) * done / max(total, 1)))
+
     try:
         result = build_pipeline().run(tenant_id=tenant_id, document_id=document_id, filename=filename,
-                                      file_type=file_type, storage_path=storage_path, on_stage=on_stage)
+                                      file_type=file_type, storage_path=storage_path, on_stage=on_stage,
+                                      on_progress=on_progress)
     except TRANSIENT as exc:
         if self.request.retries < self.max_retries:
             _update_job(job_uuid, error_code="RETRYING", error_message=f"Transient failure: {type(exc).__name__}")
